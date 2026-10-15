@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { getSupabaseBrowserClient } from "@/lib/supabase/browser";
 import { PersonalDuesRecap } from "./personal-dues-recap";
+import { EditAddressModal } from "../components/edit-address-modal";
 
 type UserProfile = {
   id: string;
@@ -48,6 +49,7 @@ export function ProfilRumahClient() {
   const [isSavingPassword, setIsSavingPassword] = useState(false);
   const [passwordError, setPasswordError] = useState<string | null>(null);
   const [passwordSuccess, setPasswordSuccess] = useState<string | null>(null);
+  const [isEditAddressModalOpen, setIsEditAddressModalOpen] = useState(false);
 
   useEffect(() => {
     const supabase = supabaseState.client;
@@ -134,14 +136,36 @@ export function ProfilRumahClient() {
         (activeUser.user_metadata?.avatar_url as string | undefined) ||
         undefined;
 
+      const metaCluster = (activeUser.user_metadata?.cluster as string) || "";
+      const metaBlock = (activeUser.user_metadata?.block_or_unit as string) || "";
+      let localCluster = "";
+      let localBlock = "";
+      if (typeof window !== "undefined") {
+        try {
+          localCluster = localStorage.getItem("cgv_portal_cluster") || "";
+          localBlock = localStorage.getItem("cgv_portal_block") || "";
+        } catch {}
+      }
+
+      const resolvedCluster =
+        metaCluster ||
+        localCluster ||
+        regRequest?.cluster ||
+        "Colosseum";
+      const resolvedBlock =
+        metaBlock ||
+        localBlock ||
+        regRequest?.block_or_unit ||
+        "12";
+
       setProfile({
         id: activeUser.id,
         displayName: finalDisplayName,
         email: userEmail,
         avatarUrl: resolvedAvatarUrl,
         phone: prof?.phone || "-",
-        cluster: regRequest?.cluster || "Cipta Greenville",
-        blockOrUnit: regRequest?.block_or_unit || "RT 010 / RW 021",
+        cluster: resolvedCluster,
+        blockOrUnit: resolvedBlock,
         isSuperAdmin: isSA,
         status: prof?.status || "active",
         registrationStatus: regRequest?.status as "pending_review" | "approved" | "rejected" | undefined,
@@ -425,7 +449,17 @@ export function ProfilRumahClient() {
             <div className="mt-5 rounded-2xl border border-amber-200 bg-amber-50/80 p-4 text-left space-y-2">
               <div className="flex items-center justify-between text-xs border-b border-amber-200/60 pb-2">
                 <span className="text-amber-800 font-medium">Unit yang Diajukan:</span>
-                <span className="font-extrabold text-amber-950">{profile.cluster} — {profile.blockOrUnit}</span>
+                <div className="flex items-center gap-2">
+                  <span className="font-extrabold text-amber-950">{profile.cluster} — {profile.blockOrUnit}</span>
+                  <button
+                    type="button"
+                    onClick={() => setIsEditAddressModalOpen(true)}
+                    className="inline-flex items-center gap-1 rounded bg-amber-200/80 hover:bg-amber-300 text-amber-900 px-2 py-0.5 text-[10px] font-bold transition-colors cursor-pointer"
+                  >
+                    <span>✏️</span>
+                    <span>Ubah Unit</span>
+                  </button>
+                </div>
               </div>
               <div className="flex items-center justify-between text-xs border-b border-amber-200/60 pb-2">
                 <span className="text-amber-800 font-medium">Status Antrean:</span>
@@ -556,13 +590,24 @@ export function ProfilRumahClient() {
                     {isLoading ? "Memuat..." : displayVal}
                   </h1>
 
-                  <p className="mt-1 flex items-center gap-1.5 text-xs font-semibold text-[#E8C865]">
-                    <svg className="h-4 w-4 shrink-0 text-[#E8C865]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                      <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
-                      <polyline points="9 22 9 12 15 12 15 22" />
-                    </svg>
-                    <span>{addressVal}</span>
-                  </p>
+                  <div className="mt-1 flex items-center gap-2 flex-wrap">
+                    <p className="flex items-center gap-1.5 text-xs font-semibold text-[#E8C865]">
+                      <svg className="h-4 w-4 shrink-0 text-[#E8C865]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+                        <polyline points="9 22 9 12 15 12 15 22" />
+                      </svg>
+                      <span>{addressVal}</span>
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setIsEditAddressModalOpen(true)}
+                      className="inline-flex items-center gap-1 rounded bg-white/15 px-2 py-0.5 text-[10px] font-bold text-white hover:bg-white/25 transition-colors cursor-pointer border border-white/20"
+                      title="Sesuaikan Alamat Unit Rumah"
+                    >
+                      <span>✏️</span>
+                      <span>Ubah</span>
+                    </button>
+                  </div>
 
                   {uploadError ? (
                     <p className="mt-1 text-xs font-semibold text-red-300 bg-red-950/60 border border-red-500/40 px-2.5 py-1 rounded-md">
@@ -584,6 +629,18 @@ export function ProfilRumahClient() {
                     <circle cx="12" cy="13" r="4" />
                   </svg>
                   <span>{isUploading ? "Mengunggah..." : "Ganti Foto Profil"}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setIsEditAddressModalOpen(true)}
+                  className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-white/20 bg-white/10 px-4 text-xs font-black text-white shadow-sm transition-all hover:bg-white/20 cursor-pointer"
+                >
+                  <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+                    <polyline points="9 22 9 12 15 12 15 22" />
+                  </svg>
+                  <span>Edit Alamat Rumah</span>
                 </button>
 
                 <button
@@ -854,6 +911,25 @@ export function ProfilRumahClient() {
           </div>
         </div>
       )}
+
+      {/* Modal Edit Alamat Mandiri */}
+      <EditAddressModal
+        isOpen={isEditAddressModalOpen}
+        onClose={() => setIsEditAddressModalOpen(false)}
+        currentCluster={profile?.cluster || "Colosseum"}
+        currentBlock={profile?.blockOrUnit || "12"}
+        onSaved={(newCluster, newBlock) => {
+          setProfile((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  cluster: newCluster,
+                  blockOrUnit: newBlock,
+                }
+              : null
+          );
+        }}
+      />
     </main>
   );
 }

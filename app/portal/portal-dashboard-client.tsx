@@ -8,6 +8,7 @@ import { PortalSplashScreen } from "./portal-splash-screen";
 import { ResidentIdCardMini } from "./components/resident-id-card-modal";
 import { type DuesHistoryRecapRow } from "./components/dues-history-modal";
 import { type ReceiptData } from "./components/receipt-modal";
+import { EditAddressModal } from "./components/edit-address-modal";
 
 type DbNotification = {
   id: string;
@@ -191,7 +192,7 @@ function computeDuesStatus(rows: DuesHistoryRecapRow[]): DuesStatusInfo {
       status: "pending",
       statusText: `${pendingRows.length} Menunggu Verifikasi`,
       coverageText,
-      monthlyAmount: 50_000,
+      monthlyAmount: 10_000,
       lastPaymentDate,
       pendingCount: pendingRows.length,
       pendingAmount,
@@ -203,7 +204,7 @@ function computeDuesStatus(rows: DuesHistoryRecapRow[]): DuesStatusInfo {
     status: "lunas",
     statusText: `LUNAS S/D ${coverageText.toUpperCase()}`,
     coverageText,
-    monthlyAmount: 50_000,
+    monthlyAmount: 10_000,
     lastPaymentDate: lastPaymentDate || "05 Sep 2026",
     pendingCount: pendingRows.length,
     pendingAmount,
@@ -248,6 +249,9 @@ export function PortalDashboardClient() {
   const [copiedIdCard, setCopiedIdCard] = useState(false);
   const [copiedReceipt, setCopiedReceipt] = useState(false);
   const [downloadingPdf, setDownloadingPdf] = useState(false);
+  const [isEditAddressOpen, setIsEditAddressOpen] = useState(false);
+  const [showBarcodeModal, setShowBarcodeModal] = useState(false);
+  const [barcodeTab, setBarcodeTab] = useState<"rekening" | "wa" | "flyer">("rekening");
 
   const notificationRef = useRef<HTMLDivElement>(null);
   const unreadCount = notifications.filter((n) => n.unread).length;
@@ -312,14 +316,18 @@ export function PortalDashboardClient() {
     let profileChannel: ReturnType<typeof client.channel> | null = null;
     let notifChannel: ReturnType<typeof client.channel> | null = null;
 
-    async function loadUserData(userId: string, authEmail?: string) {
+    async function loadUserData(userId: string, authEmail?: string, authUser?: { user_metadata?: Record<string, unknown> }) {
       try {
+        const cleanEmail = (authEmail || "").toLowerCase().trim();
+
+        // 1. Check Profiles table for display_name
         const { data: profile } = await client
-          .from("resident_profiles")
-          .select("id, full_name, email, cluster, block_number, house_number, phone_number, is_active, admin_note")
+          .from("profiles")
+          .select("id, display_name, email, phone, status")
           .eq("id", userId)
           .maybeSingle();
 
+        // 2. Check Roles for admin privileges
         const { data: roleRows } = await client
           .from("user_roles")
           .select("role")
@@ -327,46 +335,99 @@ export function PortalDashboardClient() {
 
         const assignedRoles = (roleRows || []).map((r: RoleRow) => r.role);
         const hasAdminRole = assignedRoles.some((role: string) => adminRoles.has(role));
-        const hasKnownPengurusEmail = authEmail ? knownPengurusEmails.has(authEmail.toLowerCase().trim()) : false;
+        const hasKnownPengurusEmail = cleanEmail ? knownPengurusEmails.has(cleanEmail) : false;
         const isAdmin = hasAdminRole || hasKnownPengurusEmail;
 
-        if (mounted && profile) {
-          const blockAddress = [profile.cluster, profile.block_number ? `Blok ${profile.block_number}` : "", profile.house_number ? `No. ${profile.house_number}` : ""]
-            .filter(Boolean)
-            .join(" ");
+        // 3. Check Resident Registration Requests for cluster & block
+        const { data: regRequests } = await client
+          .from("resident_registration_requests")
+          .select("display_name, cluster, block_or_unit, status, created_at")
+          .or(`requested_user_id.eq.${userId},email.ilike.${cleanEmail}`)
+          .order("created_at", { ascending: false });
 
-          setUser({
-            id: profile.id,
-            displayName: profile.full_name || authEmail?.split("@")[0] || "Warga RT 010",
-            email: profile.email || authEmail || "",
-            isAdmin,
-            blockAddress: blockAddress || "Cipta Green Ville · RT 010 / RW 021",
-            registrationCluster: profile.cluster || "Chiswick",
-            registrationBlock: profile.block_number ? `${profile.block_number}${profile.house_number ? `-${profile.house_number}` : ""}` : "A-12",
-          });
-        } else if (mounted) {
-          setUser({
-            id: userId,
-            displayName: authEmail?.split("@")[0] || "Budi Santoso",
-            email: authEmail || "",
-            isAdmin,
-            blockAddress: "Cipta Green Ville · RT 010 / RW 021",
-            registrationCluster: "Chiswick",
-            registrationBlock: "A-12",
-          });
+        const approvedReg = (regRequests || []).find((r) => r.status === "approved");
+        const activeReg = approvedReg || regRequests?.[0];
+
+        // 4. Check Household / Household Members
+        let hhCluster = "";
+        let hhBlock = "";
+        try {
+          const { data: memberRows } = await client
+            .from("household_members")
+            .select("household_id, households(cluster, block_or_unit)")
+            .eq("user_id", userId)
+            .limit(1)
+            .maybeSingle();
+
+          const hh = (memberRows?.households as { cluster?: string; block_or_unit?: string } | null);
+          if (hh?.cluster) hhCluster = hh.cluster;
+          if (hh?.block_or_unit) hhBlock = hh.block_or_unit;
+        } catch {
+          // ignore
         }
-      } catch {
+
+        // 5. Check Auth User Metadata
+        const metaCluster = (authUser?.user_metadata?.cluster as string) || "";
+        const metaBlock = (authUser?.user_metadata?.block_or_unit as string) || "";
+
+        // 6. Check LocalStorage Cache (set upon self-service update)
+        let localCluster = "";
+        let localBlock = "";
+        if (typeof window !== "undefined") {
+          try {
+            localCluster = localStorage.getItem("cgv_portal_cluster") || "";
+            localBlock = localStorage.getItem("cgv_portal_block") || "";
+          } catch {}
+        }
+
+        // Cascading priority resolution:
+        // Priority 1: Auth metadata or LocalStorage (immediate self-edit)
+        // Priority 2: Approved Registration Request
+        // Priority 3: Household table
+        // Priority 4: Any registration request
+        // Fallback: Colosseum 12 (or clean default)
+        const resolvedCluster =
+          metaCluster ||
+          localCluster ||
+          activeReg?.cluster ||
+          hhCluster ||
+          "Colosseum";
+
+        const resolvedBlock =
+          metaBlock ||
+          localBlock ||
+          activeReg?.block_or_unit ||
+          hhBlock ||
+          "12";
+
+        // Display Name resolution
+        const metaName = (
+          (authUser?.user_metadata?.display_name as string) ||
+          (authUser?.user_metadata?.full_name as string) ||
+          ""
+        ).trim();
+
+        const resolvedDisplayName =
+          profile?.display_name?.trim() ||
+          activeReg?.display_name?.trim() ||
+          metaName ||
+          cleanEmail.split("@")[0] ||
+          "Warga RT 010";
+
         if (mounted) {
+          const blockAddress = `${resolvedCluster} ${resolvedBlock}`.trim();
           setUser({
             id: userId,
-            displayName: "Budi Santoso",
-            email: authEmail || "",
-            isAdmin: false,
-            blockAddress: "Cipta Green Ville · RT 010 / RW 021",
-            registrationCluster: "Chiswick",
-            registrationBlock: "A-12",
+            displayName: resolvedDisplayName,
+            email: cleanEmail,
+            isAdmin,
+            blockAddress,
+            registrationCluster: resolvedCluster,
+            registrationBlock: resolvedBlock,
           });
         }
+      } catch (err) {
+        console.error("Error loading user data:", err);
       } finally {
         if (mounted) setIsChecking(false);
       }
@@ -412,7 +473,7 @@ export function PortalDashboardClient() {
       }
       const userId = data.user.id;
       const userEmail = data.user.email;
-      void loadUserData(userId, userEmail);
+      void loadUserData(userId, userEmail, data.user);
       void loadDuesData(userId);
       void loadNotifications(userId);
       if (!mounted) return;
@@ -422,7 +483,12 @@ export function PortalDashboardClient() {
         .channel(profileTopic)
         .on(
           "postgres_changes",
-          { event: "UPDATE", schema: "public", table: "resident_profiles", filter: `id=eq.${userId}` },
+          { event: "*", schema: "public", table: "profiles", filter: `id=eq.${userId}` },
+          () => void loadUserData(userId, userEmail),
+        )
+        .on(
+          "postgres_changes",
+          { event: "*", schema: "public", table: "resident_registration_requests", filter: `requested_user_id=eq.${userId}` },
           () => void loadUserData(userId, userEmail),
         )
         .subscribe();
@@ -453,8 +519,8 @@ export function PortalDashboardClient() {
     : user
       ? user.displayName
       : "Budi Santoso";
-  const userCluster = user?.registrationCluster || "Chiswick";
-  const userBlock = user?.registrationBlock || "A-12";
+  const userCluster = user?.registrationCluster || "Colosseum";
+  const userBlock = user?.registrationBlock || "12";
   const userShortId = user?.id ? user.id.replace(/-/g, "").slice(0, 4).toUpperCase() : "0012";
   const residentId = `CGV-010-${userShortId}`;
   const fullAddress = `${userCluster} ${userBlock}`.trim();
@@ -487,21 +553,22 @@ export function PortalDashboardClient() {
   }
 
   function handleCopyRekening() {
-    navigator.clipboard.writeText("7310889901");
+    navigator.clipboard.writeText("2120289830");
     setCopiedBank(true);
     setTimeout(() => setCopiedBank(false), 2500);
   }
 
   function handleConfirmWA() {
-    const text = `Halo Bendahara RT 010 Cipta Green Ville, saya ingin konfirmasi pembayaran iuran:\n\n` +
+    const text = `Halo Pak Niko (Bendahara RT 010 Cipta Green Ville), saya ingin konfirmasi pembayaran iuran RT:\n\n` +
       `Nama: ${displayName}\n` +
       `Unit: ${fullAddress}\n` +
       `ID Warga: ${residentId}\n` +
-      `Periode: Oktober 2026\n` +
+      `Periode: ${duesInfo.coverageText || "Oktober 2026"}\n` +
       `Nominal: Rp ${duesInfo.monthlyAmount.toLocaleString("id-ID")}\n` +
-      `Metode: ${selectedPayMethod === "bank" ? "Transfer Bank BCA" : selectedPayMethod === "qris" ? "QRIS" : "E-Wallet"}\n\n` +
-      `Berikut bukti pembayarannya. Mohon diverifikasi. Terima kasih!`;
-    const waUrl = `https://wa.me/628117761010?text=${encodeURIComponent(text)}`;
+      `Transfer Ke: Bank BNI 2120289830 a.n RT 10 RW 21 TEMBESI SAGULUNG BATAM\n` +
+      `Metode: ${selectedPayMethod === "bank" ? "Transfer Bank BNI" : selectedPayMethod === "qris" ? "QRIS" : "E-Wallet"}\n\n` +
+      `Berikut bukti transfernya. Mohon diverifikasi. Terima kasih!`;
+    const waUrl = `https://wa.me/6281266103715?text=${encodeURIComponent(text)}`;
     window.open(waUrl, "_blank");
   }
 
@@ -670,9 +737,56 @@ export function PortalDashboardClient() {
                 <h2 className="text-base font-extrabold text-slate-900 truncate leading-tight mt-0.5">
                   {displayName}
                 </h2>
-                <span className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 leading-none mt-0.5">
-                  {fullAddress}
-                </span>
+                <div className="flex items-center gap-2 mt-0.5 flex-wrap">
+                  <span className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 leading-none">
+                    {fullAddress}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setIsEditAddressOpen(true)}
+                    className="inline-flex items-center gap-1 rounded-md bg-emerald-50 hover:bg-emerald-100 text-[#00473e] px-1.5 py-0.5 text-[9.5px] font-extrabold border border-emerald-200/70 transition-colors cursor-pointer"
+                    title="Sesuaikan Alamat Unit Rumah Anda"
+                  >
+                    <span>✏️</span>
+                    <span>Ubah Alamat</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Official Bank Account Announcement Banner */}
+            <div className="px-4 pt-1">
+              <div
+                onClick={() => navigateTo("pembayaran")}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => e.key === "Enter" && navigateTo("pembayaran")}
+                className="cursor-pointer overflow-hidden rounded-2xl bg-gradient-to-r from-[#00382e] via-[#00473e] to-[#0c594b] p-3.5 text-white shadow-sm border border-emerald-500/30 hover:border-emerald-400 active:scale-[0.99] transition-all group"
+              >
+                <div className="flex items-start gap-3">
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white/10 text-emerald-300 border border-white/15">
+                    📢
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2">
+                      <span className="rounded-md bg-[#f2c94c] text-emerald-950 font-black px-1.5 py-0.5 text-[9px] uppercase tracking-wider">
+                        Info Warga
+                      </span>
+                      <span className="text-[11px] font-bold text-emerald-100">
+                        Rekening Resmi RT 10 Telah Terbit
+                      </span>
+                    </div>
+                    <p className="mt-1 text-xs text-white/90 font-medium leading-snug">
+                      Bank BNI <strong className="font-mono text-white tracking-wider">2120289830</strong> a.n RT 10 RW 21. Iuran <strong>Rp 10.000</strong> / KK / bulan.
+                    </p>
+                    <div className="mt-2 flex items-center justify-between text-[10.5px] font-semibold text-emerald-200">
+                      <span className="group-hover:translate-x-0.5 transition-transform inline-flex items-center gap-1">
+                        Bayar Iuran & Barcode QR <span>→</span>
+                      </span>
+                      <span className="text-[9.5px] text-emerald-300/80">Melayani Dengan Hati</span>
+                    </div>
+                  </div>
+                </div>
               </div>
             </div>
 
@@ -804,6 +918,14 @@ export function PortalDashboardClient() {
                 <p className="mt-0.5 text-xs font-bold uppercase tracking-wider text-slate-600">
                   {fullAddress}
                 </p>
+                <button
+                  type="button"
+                  onClick={() => setIsEditAddressOpen(true)}
+                  className="mt-1.5 inline-flex items-center gap-1 text-[10px] font-bold text-emerald-800 hover:text-emerald-950 bg-emerald-50 hover:bg-emerald-100 px-2.5 py-0.5 rounded-full border border-emerald-200/80 transition-colors cursor-pointer"
+                >
+                  <span>✏️</span>
+                  <span>Ubah Alamat Unit</span>
+                </button>
               </div>
 
               {/* Grid ID Warga & No. KK */}
@@ -1372,63 +1494,157 @@ export function PortalDashboardClient() {
                 /* Step 2: Payment Detail */
                 <div className="space-y-4">
                   {selectedPayMethod === "bank" ? (
-                    <div className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200/80 space-y-3">
+                    <div className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200/80 space-y-3.5">
                       <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-                        <span className="text-xs font-bold text-slate-900">Rekening Resmi Kas RT</span>
-                        <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-800 border border-emerald-200">
-                          BCA
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs font-bold text-slate-900">Rekening Resmi Kas RT</span>
+                          <span className="rounded-md bg-teal-50 px-2 py-0.5 text-[10px] font-bold text-teal-800 border border-teal-200">
+                            BNI
+                          </span>
+                        </div>
+                        <span className="text-[10px] font-medium text-slate-500">
+                          Kode Bank: <strong className="font-mono text-slate-800">009</strong>
                         </span>
                       </div>
 
-                      <div className="rounded-xl bg-slate-50 p-3 space-y-1.5">
-                        <div className="flex justify-between text-xs">
-                          <span className="text-slate-500">Nomor Rekening:</span>
-                          <span className="font-mono font-bold text-slate-900">7310889901</span>
+                      {/* Bank Account Card */}
+                      <div className="rounded-2xl bg-gradient-to-br from-[#00382e] via-[#00473e] to-[#0c594b] p-4 text-white shadow-sm space-y-3">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[11px] font-semibold text-emerald-200 uppercase tracking-wider">
+                            Bank Negara Indonesia (BNI)
+                          </span>
+                          <span className="rounded-full bg-white/20 px-2 py-0.5 text-[9.5px] font-bold tracking-wider text-white">
+                            KAS RT 010
+                          </span>
                         </div>
-                        <div className="flex justify-between text-xs">
-                          <span className="text-slate-500">Atas Nama:</span>
-                          <span className="font-bold text-slate-900">KAS RT 010 CIPTA GREEN VILLE</span>
+
+                        <div>
+                          <span className="text-[10px] text-emerald-200/80 block uppercase font-mono tracking-wider">
+                            Nomor Rekening
+                          </span>
+                          <span className="font-mono text-2xl font-black tracking-widest text-white drop-shadow-sm select-all">
+                            2120289830
+                          </span>
                         </div>
-                        <div className="flex justify-between text-xs border-t border-slate-200/80 pt-1.5 font-bold">
-                          <span className="text-slate-700">Jumlah Transfer:</span>
-                          <span className="text-emerald-700">Rp {duesInfo.monthlyAmount.toLocaleString("id-ID")}</span>
+
+                        <div className="border-t border-white/15 pt-2.5">
+                          <span className="text-[10px] text-emerald-200/80 block uppercase">
+                            Atas Nama
+                          </span>
+                          <span className="font-bold text-white tracking-wide text-xs">
+                            RT 10 RW 21 TEMBESI SAGULUNG BATAM
+                          </span>
                         </div>
+
+                        <div className="flex items-center justify-between rounded-xl bg-black/25 px-3 py-2 text-xs">
+                          <span className="text-emerald-200 font-medium">Iuran Bulanan RT:</span>
+                          <span className="font-bold text-[#f2c94c] text-sm">
+                            Rp {duesInfo.monthlyAmount.toLocaleString("id-ID")} <span className="text-[10px] font-normal text-white/80">/ KK / bulan</span>
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Actions: Copy & View Barcode / Flyer */}
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={handleCopyRekening}
+                          className="flex items-center justify-center gap-1.5 rounded-xl bg-slate-100 py-2.5 text-xs font-bold text-slate-800 hover:bg-slate-200 active:scale-95 transition-all"
+                        >
+                          <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                            <path strokeLinecap="round" strokeLinejoin="round" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
+                          </svg>
+                          <span>{copiedBank ? "✓ No Rek Tersalin!" : "Salin No Rek"}</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setBarcodeTab("rekening");
+                            setShowBarcodeModal(true);
+                          }}
+                          className="flex items-center justify-center gap-1.5 rounded-xl bg-emerald-50 border border-emerald-200/80 py-2.5 text-xs font-bold text-emerald-800 hover:bg-emerald-100 active:scale-95 transition-all"
+                        >
+                          <svg className="h-4 w-4" viewBox="0 0 24 24" fill="currentColor">
+                            <path d="M3 3h8v8H3zm2 2v4h4V5zm8-2h8v8h-8zm2 2v4h4V5zM3 13h8v8H3zm2 2v4h4v-4zm13-2h3v3h-3zm-5 5h3v3h-3zm5 0h3v3h-3zm-5-5h3v3h-3z" />
+                          </svg>
+                          <span>Barcode & Flyer</span>
+                        </button>
+                      </div>
+
+                      {/* Notice */}
+                      <div className="rounded-xl bg-amber-50/80 p-3 border border-amber-200/70 text-[11px] text-amber-900 leading-relaxed">
+                        <div className="flex items-center gap-1.5 font-bold text-amber-950 mb-0.5">
+                          <span>ℹ️</span>
+                          <span>Konfirmasi Pembayaran:</span>
+                        </div>
+                        Setelah transfer, kirim bukti ke Bendahara RT 010 (<strong>Bpk. Niko Diponako</strong>) di <strong>+62 812-6610-3715</strong>.
+                      </div>
+                    </div>
+                  ) : selectedPayMethod === "qris" ? (
+                    <div className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200/80 text-center space-y-3.5">
+                      <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+                        <span className="text-xs font-bold text-slate-900">QRIS Kas RT 010</span>
+                        <span className="rounded-md bg-amber-50 px-2 py-0.5 text-[9.5px] font-bold text-amber-800 border border-amber-200">
+                          Tahap Proses Bank
+                        </span>
+                      </div>
+
+                      <div className="mx-auto flex h-48 w-48 flex-col items-center justify-center rounded-2xl bg-slate-50 border-2 border-dashed border-emerald-300 p-3">
+                        <Image
+                          src="/assets/pengumuman/qr-rekening-bni-rt10.svg"
+                          alt="QR Code Rekening BNI RT 10"
+                          width={144}
+                          height={144}
+                          className="h-36 w-36 object-contain"
+                        />
+                        <span className="text-[10px] font-bold text-slate-700 mt-1">QR Info Rekening BNI</span>
+                      </div>
+
+                      <div className="rounded-xl bg-slate-50 p-3 text-[11.5px] text-slate-600 text-left space-y-1.5">
+                        <p className="font-semibold text-slate-800">
+                          📌 Pendaftaran QRIS Resmi BNI sedang diajukan
+                        </p>
+                        <p className="text-[11px] leading-relaxed text-slate-500">
+                          Standar QRIS Bank Indonesia (BI EMVCo) membutuhkan Merchant ID resmi dari Bank BNI. Sementara proses berjalan, warga dapat langsung transfer ke <strong>Bank BNI: 2120289830</strong> atau scan QR di atas.
+                        </p>
                       </div>
 
                       <button
                         type="button"
-                        onClick={handleCopyRekening}
-                        className="flex w-full items-center justify-center gap-2 rounded-xl bg-slate-100 py-2.5 text-xs font-bold text-slate-800 hover:bg-slate-200 transition-colors"
+                        onClick={() => setSelectedPayMethod("bank")}
+                        className="w-full rounded-xl bg-slate-100 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-200 transition-colors"
                       >
-                        <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                          <path strokeLinecap="round" strokeLinejoin="round" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
-                        </svg>
-                        <span>{copiedBank ? "Nomor Rekening Tersalin!" : "Salin Nomor Rekening"}</span>
+                        Buka Detail Rekening Bank BNI →
                       </button>
-                    </div>
-                  ) : selectedPayMethod === "qris" ? (
-                    <div className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200/80 text-center space-y-3">
-                      <span className="text-xs font-bold text-slate-900 block">QRIS RT 010 Cipta Green Ville</span>
-                      <div className="mx-auto flex h-44 w-44 items-center justify-center rounded-2xl bg-slate-50 border-2 border-dashed border-emerald-200 p-2">
-                        <svg className="h-36 w-36 text-slate-900" viewBox="0 0 100 100" fill="currentColor">
-                          <rect x="10" y="10" width="26" height="26" rx="3" fill="none" stroke="currentColor" strokeWidth="6" />
-                          <rect x="18" y="18" width="10" height="10" rx="2" fill="currentColor" />
-                          <rect x="64" y="10" width="26" height="26" rx="4" fill="none" stroke="currentColor" strokeWidth="6" />
-                          <rect x="72" y="18" width="10" height="10" rx="2" fill="currentColor" />
-                          <rect x="10" y="64" width="26" height="26" rx="4" fill="none" stroke="currentColor" strokeWidth="6" />
-                          <rect x="18" y="72" width="10" height="10" rx="2" fill="currentColor" />
-                          <rect x="42" y="42" width="16" height="16" rx="2" />
-                        </svg>
-                      </div>
-                      <p className="text-[11px] text-slate-500">Scan melalui BCA Mobile, Livin, GoPay, OVO, atau DANA</p>
                     </div>
                   ) : (
                     <div className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200/80 space-y-3">
-                      <span className="text-xs font-bold text-slate-900 block">E-Wallet Transfer</span>
+                      <span className="text-xs font-bold text-slate-900 block">Transfer via E-Wallet</span>
                       <p className="text-xs text-slate-600 leading-relaxed">
-                        Transfer ke nomor OVO/GoPay/DANA resmi bendahara RT: <br />
-                        <strong className="font-mono text-emerald-800 text-sm">0811-776-1010</strong> (a.n Bendahara RT 010)
+                        Jika menggunakan GoPay, OVO, DANA, atau ShopeePay, gunakan menu <strong>Kirim ke Rekening Bank</strong>:
                       </p>
+                      <div className="rounded-xl bg-slate-50 p-3 space-y-1 text-xs">
+                        <div className="flex justify-between">
+                          <span className="text-slate-500">Bank Tujuan:</span>
+                          <span className="font-bold text-slate-900">BNI (009)</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-slate-500">No. Rekening:</span>
+                          <span className="font-mono font-bold text-slate-900">2120289830</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-slate-500">Atas Nama:</span>
+                          <span className="font-bold text-slate-900 text-[11px]">RT 10 RW 21 TEMBESI SAGULUNG BATAM</span>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleCopyRekening}
+                        className="w-full rounded-xl bg-slate-100 py-2 text-xs font-bold text-slate-800 hover:bg-slate-200"
+                      >
+                        {copiedBank ? "✓ No Rek Tersalin!" : "Salin No Rek BNI"}
+                      </button>
                     </div>
                   )}
 
@@ -1655,6 +1871,21 @@ export function PortalDashboardClient() {
                   <span className="text-slate-400">→</span>
                 </Link>
 
+                <button
+                  type="button"
+                  onClick={() => setIsEditAddressOpen(true)}
+                  className="flex w-full items-center justify-between p-3.5 hover:bg-slate-50 transition-colors text-left"
+                >
+                  <div className="flex items-center gap-3">
+                    <span className="text-lg">🏡</span>
+                    <div>
+                      <span className="block text-xs font-bold text-slate-900">Ubah Alamat Unit Rumah</span>
+                      <span className="text-[10px] text-slate-500">Sesuaikan cluster & nomor unit rumah Anda di portal</span>
+                    </div>
+                  </div>
+                  <span className="rounded-lg bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-800 border border-emerald-200/60">Ubah →</span>
+                </button>
+
                 <Link
                   href="/layanan/"
                   className="flex items-center justify-between p-3.5 hover:bg-slate-50 transition-colors"
@@ -1827,6 +2058,200 @@ export function PortalDashboardClient() {
             </button>
           </div>
         </nav>
+
+        {/* Modal Edit Alamat Rumah Mandiri */}
+        <EditAddressModal
+          isOpen={isEditAddressOpen}
+          onClose={() => setIsEditAddressOpen(false)}
+          currentCluster={userCluster}
+          currentBlock={userBlock}
+          onSaved={(newCluster, newBlock) => {
+            const newAddress = `${newCluster} ${newBlock}`.trim();
+            setUser((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    registrationCluster: newCluster,
+                    registrationBlock: newBlock,
+                    blockAddress: newAddress,
+                  }
+                : null
+            );
+            if (receiptData) {
+              setReceiptData((prev) =>
+                prev
+                  ? {
+                      ...prev,
+                      cluster: newCluster,
+                      blockOrUnit: newBlock,
+                    }
+                  : null
+              );
+            }
+          }}
+        />
+
+        {/* Modal Barcode QR & Flyer Rekening Kas RT 010 */}
+        {showBarcodeModal && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm animate-in fade-in duration-200">
+            <div className="relative w-full max-w-sm overflow-hidden rounded-3xl bg-white shadow-2xl transition-all">
+              {/* Header */}
+              <div className="flex items-center justify-between bg-[#00473e] px-4 py-3.5 text-white">
+                <div className="flex items-center gap-2">
+                  <span className="text-base">💳</span>
+                  <div>
+                    <h3 className="text-xs font-bold leading-tight">Barcode & Rekening Kas RT</h3>
+                    <p className="text-[10px] text-emerald-200/90">RT 010 / RW 021 Cipta Green Ville</p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowBarcodeModal(false)}
+                  className="flex h-7 w-7 items-center justify-center rounded-full bg-white/10 hover:bg-white/20 text-white transition-colors"
+                >
+                  ✕
+                </button>
+              </div>
+
+              {/* Tabs */}
+              <div className="grid grid-cols-3 border-b border-slate-100 bg-slate-50 p-1.5 text-xs font-bold">
+                <button
+                  type="button"
+                  onClick={() => setBarcodeTab("rekening")}
+                  className={`rounded-xl py-2 transition-all ${
+                    barcodeTab === "rekening"
+                      ? "bg-white text-emerald-900 shadow-sm"
+                      : "text-slate-500 hover:text-slate-800"
+                  }`}
+                >
+                  QR Rekening
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBarcodeTab("wa")}
+                  className={`rounded-xl py-2 transition-all ${
+                    barcodeTab === "wa"
+                      ? "bg-white text-emerald-900 shadow-sm"
+                      : "text-slate-500 hover:text-slate-800"
+                  }`}
+                >
+                  QR WhatsApp
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBarcodeTab("flyer")}
+                  className={`rounded-xl py-2 transition-all ${
+                    barcodeTab === "flyer"
+                      ? "bg-white text-emerald-900 shadow-sm"
+                      : "text-slate-500 hover:text-slate-800"
+                  }`}
+                >
+                  Flyer Resmi
+                </button>
+              </div>
+
+              {/* Content */}
+              <div className="p-4 space-y-3.5 max-h-[75vh] overflow-y-auto">
+                {barcodeTab === "rekening" && (
+                  <div className="space-y-3 text-center">
+                    <div className="mx-auto flex h-48 w-48 items-center justify-center rounded-2xl bg-white border-2 border-emerald-100 p-3 shadow-inner">
+                      <Image
+                        src="/assets/pengumuman/qr-rekening-bni-rt10.svg"
+                        alt="QR Code Rekening BNI RT 10"
+                        width={160}
+                        height={160}
+                        className="h-40 w-40 object-contain"
+                      />
+                    </div>
+                    <div className="rounded-xl bg-slate-50 p-3 text-left space-y-1">
+                      <div className="flex justify-between text-xs">
+                        <span className="text-slate-500">Bank:</span>
+                        <span className="font-bold text-slate-900">BNI (Kode 009)</span>
+                      </div>
+                      <div className="flex justify-between text-xs">
+                        <span className="text-slate-500">No. Rekening:</span>
+                        <span className="font-mono font-black text-emerald-800 text-sm select-all">2120289830</span>
+                      </div>
+                      <div className="flex justify-between text-xs">
+                        <span className="text-slate-500">Atas Nama:</span>
+                        <span className="font-bold text-slate-900 text-[10.5px]">RT 10 RW 21 TEMBESI SAGULUNG BATAM</span>
+                      </div>
+                    </div>
+                    <p className="text-[11px] text-slate-500 leading-relaxed">
+                      Scan QR di atas via Google Lens / Kamera HP untuk langsung menyalin rincian transfer.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={handleCopyRekening}
+                      className="w-full rounded-xl bg-[#00473e] py-2.5 text-xs font-bold text-white shadow-sm hover:bg-[#003831] active:scale-95 transition-all"
+                    >
+                      {copiedBank ? "✓ Nomor Rekening Tersalin!" : "Salin Nomor Rekening BNI"}
+                    </button>
+                  </div>
+                )}
+
+                {barcodeTab === "wa" && (
+                  <div className="space-y-3 text-center">
+                    <div className="mx-auto flex h-48 w-48 items-center justify-center rounded-2xl bg-white border-2 border-emerald-100 p-3 shadow-inner">
+                      <Image
+                        src="/assets/pengumuman/qr-wa-konfirmasi-rt10.svg"
+                        alt="QR WhatsApp Konfirmasi Bendahara"
+                        width={160}
+                        height={160}
+                        className="h-40 w-40 object-contain"
+                      />
+                    </div>
+                    <div className="rounded-xl bg-emerald-50/70 p-3 text-left space-y-1 border border-emerald-100">
+                      <div className="flex justify-between text-xs">
+                        <span className="text-emerald-800 font-medium">Kontak Bendahara:</span>
+                        <span className="font-bold text-emerald-950">Niko Diponako</span>
+                      </div>
+                      <div className="flex justify-between text-xs">
+                        <span className="text-emerald-800 font-medium">WhatsApp:</span>
+                        <span className="font-mono font-bold text-emerald-950">+62 812-6610-3715</span>
+                      </div>
+                    </div>
+                    <p className="text-[11px] text-slate-500 leading-relaxed">
+                      Scan QR ini dengan kamera HP untuk langsung membuka obrolan WhatsApp dengan Pak Niko untuk verifikasi pembayaran.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={handleConfirmWA}
+                      className="w-full flex items-center justify-center gap-2 rounded-xl bg-[#25D366] py-2.5 text-xs font-bold text-white shadow-sm hover:bg-[#20ba5a] active:scale-95 transition-all"
+                    >
+                      <span>Buka Chat WhatsApp Bendahara</span>
+                    </button>
+                  </div>
+                )}
+
+                {barcodeTab === "flyer" && (
+                  <div className="space-y-3 text-center">
+                    <div className="relative mx-auto overflow-hidden rounded-2xl border border-slate-200 shadow-sm">
+                      <Image
+                        src="/assets/pengumuman/iuran-bni-rt10.jpg"
+                        alt="Pengumuman Resmi Iuran RT 10 Cipta Green Ville"
+                        width={400}
+                        height={600}
+                        className="w-full object-contain max-h-72"
+                      />
+                    </div>
+                    <p className="text-[11px] text-slate-500 leading-relaxed">
+                      Informasi Resmi Iuran Bulanan RT 010 / RW 021 Perumahan Cipta Green Ville (Rp 10.000 / KK / bulan).
+                    </p>
+                    <a
+                      href="/assets/pengumuman/iuran-bni-rt10.jpg"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="block w-full rounded-xl bg-slate-100 py-2.5 text-xs font-bold text-slate-800 hover:bg-slate-200 text-center transition-colors"
+                    >
+                      Buka Flyer Ukuran Penuh ↗
+                    </a>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
 
       </div>
     </div>

@@ -68,8 +68,8 @@ export function DuesHistoryModal({
   onClose,
   onOpenReceipt,
   residentName = "Budi Santoso",
-  cluster = "Chiswick",
-  blockOrUnit = "A-12",
+  cluster = "Colosseum",
+  blockOrUnit = "12",
   residentId = "CGV-010-0012",
   recapRows = [],
 }: HistoryModalProps) {

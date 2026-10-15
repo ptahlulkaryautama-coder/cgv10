@@ -173,9 +173,16 @@ export function DuesConfirmationForm() {
   const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle");
   const [saveMessage, setSaveMessage] = useState("");
   const [submissionReference, setSubmissionReference] = useState("");
+  const [copiedRekening, setCopiedRekening] = useState(false);
   const uploadSessionRef = useRef<PaymentUploadSession | null>(null);
   const uploadedPathsRef = useRef<Record<string, string>>({});
   const registeredAttachmentIdsRef = useRef(new Set<string>());
+
+  function handleCopyRekening() {
+    navigator.clipboard.writeText("2120289830");
+    setCopiedRekening(true);
+    setTimeout(() => setCopiedRekening(false), 2500);
+  }
 
   const amount = parseAmount(form.amount);
   const periodCount = Number(form.periodCount);
@@ -321,9 +328,59 @@ export function DuesConfirmationForm() {
             Sudah bayar iuran? Kirim buktinya di sini.
           </h2>
           <p className="mt-3 text-sm leading-6 text-muted">
-            Form ini khusus konfirmasi iuran. Pertanyaan lain tetap lewat
+            Form ini khusus konfirmasi iuran bulanan RT 010 (Rp 10.000 / KK / bulan). Pertanyaan lain tetap lewat
             Layanan Warga supaya catatan tidak tercampur.
           </p>
+
+          {/* Official Bank Account Card */}
+          <div className="mt-5 rounded-2xl bg-gradient-to-br from-[#00382e] to-[#00473e] p-4 text-white shadow-sm space-y-3 border border-emerald-600/30">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-semibold text-emerald-200 uppercase tracking-wider">
+                Bank Negara Indonesia (BNI)
+              </span>
+              <span className="rounded-full bg-white/20 px-2 py-0.5 text-[9px] font-bold text-white">
+                Kode Bank: 009
+              </span>
+            </div>
+
+            <div>
+              <span className="text-[9.5px] text-emerald-200/80 block uppercase tracking-wider font-mono">
+                Nomor Rekening Kas RT
+              </span>
+              <span className="font-mono text-2xl font-black tracking-widest text-white select-all">
+                2120289830
+              </span>
+            </div>
+
+            <div className="border-t border-white/15 pt-2 text-xs">
+              <span className="text-[9.5px] text-emerald-200/80 block uppercase">Atas Nama</span>
+              <span className="font-bold text-white">RT 10 RW 21 TEMBESI SAGULUNG BATAM</span>
+            </div>
+
+            <div className="flex items-center justify-between rounded-xl bg-black/25 px-3 py-1.5 text-xs">
+              <span className="text-emerald-200">Iuran Bulanan:</span>
+              <span className="font-bold text-[#f2c94c]">Rp 10.000 <span className="text-[10px] text-white/80 font-normal">/ KK</span></span>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 pt-1">
+              <button
+                type="button"
+                onClick={handleCopyRekening}
+                className="flex items-center justify-center gap-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white py-2 text-xs font-bold transition-all"
+              >
+                <span>{copiedRekening ? "✓ Tersalin!" : "📋 Salin No Rek"}</span>
+              </button>
+              <a
+                href="/assets/pengumuman/iuran-bni-rt10.jpg"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex items-center justify-center gap-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-200 py-2 text-xs font-bold text-center transition-all"
+              >
+                <span>📄 Lihat Flyer ↗</span>
+              </a>
+            </div>
+          </div>
+
           <pre className="mt-5 whitespace-pre-wrap rounded-2xl border border-border bg-background p-4 text-sm leading-6 text-foreground">
             {summary}
           </pre>
@@ -395,7 +452,7 @@ export function DuesConfirmationForm() {
             </label>
             <label className="block">
               <span className="text-sm font-semibold text-foreground">Nominal bayar</span>
-              <input value={form.amount} inputMode="numeric" onChange={(event) => updateField("amount", event.target.value)} className="mt-2 min-h-12 w-full rounded-xl border border-border bg-surface px-4 text-sm outline-none focus:border-primary" placeholder="Contoh: 150000" />
+              <input value={form.amount} inputMode="numeric" onChange={(event) => updateField("amount", event.target.value)} className="mt-2 min-h-12 w-full rounded-xl border border-border bg-surface px-4 text-sm outline-none focus:border-primary" placeholder="Contoh: 10000" />
             </label>
             <label className="block">
               <span className="text-sm font-semibold text-foreground">Tanggal bayar</span>

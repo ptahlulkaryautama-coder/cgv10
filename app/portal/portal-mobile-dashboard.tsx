@@ -176,7 +176,7 @@ function computeDuesStatus(rows: DuesRecapRow[]): DuesStatusInfo {
       status: "pending",
       statusText: `${pendingRows.length} Menunggu Verifikasi`,
       coverageText,
-      monthlyAmount: 50_000,
+      monthlyAmount: 10_000,
       lastPaymentDate,
       pendingCount: pendingRows.length,
       pendingAmount,
@@ -189,7 +189,7 @@ function computeDuesStatus(rows: DuesRecapRow[]): DuesStatusInfo {
       status: "lunas",
       statusText: `LUNAS S/D ${coverageText?.toUpperCase()}`,
       coverageText,
-      monthlyAmount: 50_000,
+      monthlyAmount: 10_000,
       lastPaymentDate: lastPaymentDate || "05 Sep 2026",
       pendingCount: pendingRows.length,
       pendingAmount,
@@ -202,7 +202,7 @@ function computeDuesStatus(rows: DuesRecapRow[]): DuesStatusInfo {
       status: "no_data",
       statusText: "BELUM ADA REKAP IURAN",
       coverageText: undefined,
-      monthlyAmount: 50_000,
+      monthlyAmount: 10_000,
       lastPaymentDate: undefined,
       pendingCount: 0,
       pendingAmount: 0,
@@ -215,7 +215,7 @@ function computeDuesStatus(rows: DuesRecapRow[]): DuesStatusInfo {
     status: "unpaid",
     statusText: `BELUM LUNAS (${currentMonthLabel.toUpperCase()})`,
     coverageText,
-    monthlyAmount: 50_000,
+    monthlyAmount: 10_000,
     lastPaymentDate,
     pendingCount: pendingRows.length,
     pendingAmount,
@@ -302,8 +302,19 @@ export function PortalMobileDashboard() {
         finalDisplayName = profileName;
       }
 
-      const cluster = regRequest?.cluster || "Chiswick";
-      const blockOrUnit = regRequest?.block_or_unit || "A-12";
+      const metaCluster = (activeUser.user_metadata?.cluster as string) || "";
+      const metaBlock = (activeUser.user_metadata?.block_or_unit as string) || "";
+      let localCluster = "";
+      let localBlock = "";
+      if (typeof window !== "undefined") {
+        try {
+          localCluster = localStorage.getItem("cgv_portal_cluster") || "";
+          localBlock = localStorage.getItem("cgv_portal_block") || "";
+        } catch {}
+      }
+
+      const cluster = metaCluster || localCluster || regRequest?.cluster || "Colosseum";
+      const blockOrUnit = metaBlock || localBlock || regRequest?.block_or_unit || "12";
       const shortId = activeUser.id.replace(/-/g, "").slice(0, 4).toUpperCase();
       const residentId = `CGV-010-${shortId || "0012"}`;
 
@@ -338,8 +349,8 @@ export function PortalMobileDashboard() {
   }, [supabaseState.client]);
 
   const displayName = user?.displayName || "Budi Santoso";
-  const cluster = user?.cluster || "Chiswick";
-  const blockOrUnit = user?.blockOrUnit || "A-12";
+  const cluster = user?.cluster || "Colosseum";
+  const blockOrUnit = user?.blockOrUnit || "12";
   const residentId = user?.residentId || "CGV-010-0012";
 
   function handleOpenReceiptDefault() {

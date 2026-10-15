@@ -27,9 +27,9 @@ interface PaymentModalProps {
 export function DuesPaymentModal({
   isOpen,
   onClose,
-  cluster = "Chiswick",
-  blockOrUnit = "A-12",
-  monthlyAmount = 50000,
+  cluster = "Colosseum",
+  blockOrUnit = "12",
+  monthlyAmount = 10000,
   residentName = "Budi Santoso",
   residentId = "CGV-010-0012",
 }: PaymentModalProps) {
@@ -55,21 +55,21 @@ export function DuesPaymentModal({
   if (!isOpen) return null;
 
   function handleCopyRekening() {
-    navigator.clipboard.writeText("7310889901");
+    navigator.clipboard.writeText("2120289830");
     setCopiedBank(true);
     setTimeout(() => setCopiedBank(false), 2500);
   }
 
   function handleConfirmWA() {
-    const text = `Halo Bendahara RT 010 Cipta Green Ville, saya ingin konfirmasi pembayaran iuran:\n\n` +
+    const text = `Halo Pak Niko (Bendahara RT 010 Cipta Green Ville), saya ingin konfirmasi pembayaran iuran RT:\n\n` +
       `Nama: ${residentName}\n` +
       `Unit: ${cluster} ${blockOrUnit}\n` +
       `ID Warga: ${residentId}\n` +
       `Periode: ${selectedMonth}\n` +
       `Nominal: Rp ${monthlyAmount.toLocaleString("id-ID")}\n` +
-      `Metode: ${selectedMethod === "bank" ? "Transfer Bank BCA" : selectedMethod === "qris" ? "QRIS" : "E-Wallet"}\n\n` +
-      `Berikut bukti pembayarannya. Mohon diverifikasi. Terima kasih!`;
-    const waUrl = `https://wa.me/628117761010?text=${encodeURIComponent(text)}`;
+      `Transfer Ke: BNI 2120289830 a.n RT 10 RW 21 TEMBESI SAGULUNG BATAM\n\n` +
+      `Berikut bukti transfernya. Mohon diverifikasi. Terima kasih!`;
+    const waUrl = `https://wa.me/6281266103715?text=${encodeURIComponent(text)}`;
     window.open(waUrl, "_blank");
   }
 
@@ -239,19 +239,27 @@ export function DuesPaymentModal({
                 <div className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200/80 space-y-3">
                   <div className="flex items-center justify-between border-b border-slate-100 pb-3">
                     <span className="text-xs font-bold text-slate-900">Rekening Resmi Kas RT</span>
-                    <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-800 border border-emerald-200">
-                      BCA
+                    <span className="rounded-md bg-teal-50 px-2 py-0.5 text-[10px] font-bold text-teal-800 border border-teal-200">
+                      BNI
                     </span>
                   </div>
 
                   <div className="rounded-xl bg-slate-50 p-3 space-y-1.5">
                     <div className="flex justify-between text-xs">
+                      <span className="text-slate-500">Bank:</span>
+                      <span className="font-bold text-slate-900">Bank Negara Indonesia (BNI)</span>
+                    </div>
+                    <div className="flex justify-between text-xs">
+                      <span className="text-slate-500">Kode Bank:</span>
+                      <span className="font-mono font-bold text-slate-700">009</span>
+                    </div>
+                    <div className="flex justify-between text-xs">
                       <span className="text-slate-500">Nomor Rekening:</span>
-                      <span className="font-mono font-bold text-slate-900">7310889901</span>
+                      <span className="font-mono font-black text-slate-900 text-sm select-all">2120289830</span>
                     </div>
                     <div className="flex justify-between text-xs">
                       <span className="text-slate-500">Atas Nama:</span>
-                      <span className="font-bold text-slate-900">KAS RT 010 CIPTA GREEN VILLE</span>
+                      <span className="font-bold text-slate-900 text-[11px]">RT 10 RW 21 TEMBESI SAGULUNG BATAM</span>
                     </div>
                     <div className="flex justify-between text-xs border-t border-slate-200/80 pt-1.5 font-bold">
                       <span className="text-slate-700">Jumlah Transfer:</span>

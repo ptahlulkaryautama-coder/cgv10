@@ -21,8 +21,8 @@ interface ResidentIdCardProps {
  */
 export function ResidentIdCardModal({
   displayName = "Budi Santoso",
-  cluster = "Chiswick",
-  blockOrUnit = "A-12",
+  cluster = "Colosseum",
+  blockOrUnit = "12",
   residentId = "CGV-010-0012",
   familyCardNo = "3271010101010012",
   isOpen,
@@ -238,8 +238,8 @@ export function ResidentIdCardModal({
  */
 export function ResidentIdCardMini({
   displayName = "Budi Santoso",
-  cluster = "Chiswick",
-  blockOrUnit = "A-12",
+  cluster = "Colosseum",
+  blockOrUnit = "12",
   residentId = "CGV-010-0012",
   onClick,
 }: {

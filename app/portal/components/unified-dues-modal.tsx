@@ -45,13 +45,13 @@ export function UnifiedDuesModal({
   onClose,
   initialTab = "status",
   displayName = "Warga CGV10",
-  cluster = "Chiswick",
-  blockOrUnit = "A-12",
+  cluster = "Colosseum",
+  blockOrUnit = "12",
   residentId = "CGV-010-0012",
   statusType = "lunas",
   duesStatusText = "Iuran Lunas s/d September 2026",
   coverageText,
-  monthlyAmount = 50000,
+  monthlyAmount = 10000,
   lastPaymentDate = "05 Sep 2026",
   pendingCount = 0,
   pendingAmount = 0,
@@ -91,8 +91,8 @@ export function UnifiedDuesModal({
   const isUnpaid = statusType === "unpaid";
   const totalPayAmount = monthlyAmount * payMonthCount;
 
-  function copyBCA() {
-    navigator.clipboard.writeText("8270102026");
+  function copyBank() {
+    navigator.clipboard.writeText("2120289830");
     setCopiedBank(true);
     setTimeout(() => setCopiedBank(false), 2000);
   }
@@ -104,9 +104,10 @@ export function UnifiedDuesModal({
       `Unit Rumah: ${cluster} ${blockOrUnit}\n` +
       `ID Warga: ${residentId}\n` +
       `Jumlah Bulan: ${payMonthCount} Bulan (${formatRupiah(totalPayAmount)})\n` +
+      `Tujuan Transfer: Bank BNI 2120289830 a.n RT 10 RW 21 TEMBESI SAGULUNG BATAM\n` +
       `Metode: ${selectedPayMethod.toUpperCase()}\n\n` +
-      `_Mohon verifikasi pembayaran iuran kami. Terima kasih._`;
-    window.open(`https://wa.me/628117761010?text=${encodeURIComponent(text)}`, "_blank");
+      `_Mohon verifikasi pembayaran iuran kami. Terima kasih Pak Niko._`;
+    window.open(`https://wa.me/6281266103715?text=${encodeURIComponent(text)}`, "_blank");
   }
 
   function handleTriggerReceipt(row: DuesRecapRow) {
@@ -118,7 +119,7 @@ export function UnifiedDuesModal({
       monthPeriod: row.period_label || `Periode ${row.period_count} Bulan`,
       paymentDate: formatPaymentDate(row.paid_at),
       amount: Number(row.amount) || monthlyAmount,
-      paymentMethod: row.method === "transfer" ? "Transfer Bank (BCA)" : row.method.toUpperCase(),
+      paymentMethod: row.method === "transfer" ? "Transfer Bank (BNI)" : row.method.toUpperCase(),
       referenceNo: row.reference_no || row.payment_id.slice(0, 10),
     };
 
@@ -384,7 +385,7 @@ export function UnifiedDuesModal({
                     }`}
                   >
                     <span>🏦</span>
-                    <span>Transfer Bank BCA</span>
+                    <span>Transfer Bank BNI</span>
                   </button>
 
                   <button
@@ -402,28 +403,28 @@ export function UnifiedDuesModal({
                 </div>
               </div>
 
-              {/* Method Details: BCA */}
+              {/* Method Details: BNI */}
               {selectedPayMethod === "bca" && (
                 <div className="rounded-2xl border border-white/10 bg-[#002820] p-4 space-y-3">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-slate-300">Bank Central Asia (BCA)</span>
-                    <span className="rounded-full bg-blue-500/20 text-blue-300 px-2 py-0.5 text-[9.5px] font-bold">
-                      Rekening Kas RT
+                    <span className="text-xs font-bold text-slate-300">Bank Negara Indonesia (BNI)</span>
+                    <span className="rounded-full bg-teal-500/20 text-teal-300 px-2 py-0.5 text-[9.5px] font-bold">
+                      Kode Bank: 009
                     </span>
                   </div>
 
                   <div className="flex items-center justify-between rounded-xl bg-black/40 p-3 border border-white/10">
                     <div>
                       <span className="block text-[10px] text-slate-400 font-mono">NOMOR REKENING</span>
-                      <span className="text-lg font-mono font-black text-white tracking-wider">
-                        827-010-2026
+                      <span className="text-xl font-mono font-black text-white tracking-wider select-all">
+                        2120289830
                       </span>
-                      <span className="block text-[10.5px] text-slate-300">a.n. RT 010 CIPTA GREENVILLE</span>
+                      <span className="block text-[10.5px] text-slate-300">a.n. RT 10 RW 21 TEMBESI SAGULUNG BATAM</span>
                     </div>
 
                     <button
                       type="button"
-                      onClick={copyBCA}
+                      onClick={copyBank}
                       className="inline-flex items-center gap-1 rounded-xl bg-white/10 px-3 py-2 text-xs font-bold text-white hover:bg-white/20 active:scale-95 transition-all"
                     >
                       {copiedBank ? "✓ Tersalin!" : "📋 Salin"}

@@ -330,3 +330,22 @@ export const pengurusBidangMembers = publicPengurusMembers.filter(
 export const pengurusClusterCoordinators = publicPengurusMembers.filter(
   (member) => member.kategori === "koordinator-cluster",
 );
+
+export const kasRtAccount = {
+  bankName: "BNI",
+  bankFullName: "Bank Negara Indonesia (BNI)",
+  bankCode: "009",
+  accountNumber: "2120289830",
+  accountName: "RT 10 RW 21 TEMBESI SAGULUNG BATAM",
+  monthlyDues: 10000,
+  monthlyDuesLabel: "Rp 10.000",
+  duesCoverageUnit: "PER KK / BULAN",
+  duesTagline: "Bersama Membangun Lingkungan Kita",
+  confirmContactName: "Niko Diponako",
+  confirmContactRole: "Bendahara RT 010",
+  confirmPhone: "+62 812-6610-3715",
+  confirmPhoneRaw: "6281266103715",
+  flyerImageSrc: "/assets/pengumuman/iuran-bni-rt10.jpg",
+  qrRekeningSvg: "/assets/pengumuman/qr-rekening-bni-rt10.svg",
+  qrWaSvg: "/assets/pengumuman/qr-wa-konfirmasi-rt10.svg",
+} as const;
