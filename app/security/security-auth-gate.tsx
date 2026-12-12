@@ -27,7 +27,7 @@ export function SecurityAuthGate({ children }: { children: React.ReactNode }) {
     try {
       return { client: getSupabaseBrowserClient(), error: "" };
     } catch {
-      return { client: null, error: "Supabase belum terkonfigurasi." };
+      return { client: null, error: "Layanan Supabase belum terkonfigurasi." };
     }
   }, []);
 
@@ -40,17 +40,18 @@ export function SecurityAuthGate({ children }: { children: React.ReactNode }) {
         await supabaseState.client.auth.signOut({ scope: "local" });
       } catch {}
     }
-    router.replace("/admin/login/");
+    router.replace("/admin/login/?next=/security/");
   }, [router, supabaseState.client]);
 
   useEffect(() => {
     let mounted = true;
 
     async function checkAuth() {
+      // SECURITY (SEC-04): Fail closed if client is missing
       if (!supabaseState.client) {
-        // Fallback for local development if Supabase env is not configured
         if (mounted) {
-          setState("authorized");
+          setState("denied");
+          setMessage("Layanan autentikasi Supabase tidak terhubung. Hubungi pengurus sistem.");
         }
         return;
       }
@@ -61,24 +62,44 @@ export function SecurityAuthGate({ children }: { children: React.ReactNode }) {
         const { data: sessionData, error: sessionErr } = await client.auth.getSession();
         if (!mounted) return;
 
-        if (sessionErr || !sessionData?.session?.user) {
-          // If no active session in localhost development, allow evaluation mode with notification
-          setState("authorized");
+        // SECURITY (SEC-04): Fail closed on session verification errors
+        if (sessionErr) {
+          setState("denied");
+          setMessage("Sesi otentikasi tidak valid atau gagal diverifikasi. Harap login kembali.");
+          return;
+        }
+
+        // SECURITY (SEC-04): If no session exists, redirect to login
+        if (!sessionData?.session?.user) {
+          // Explicit local development bypass ONLY if explicitly configured in non-production
+          const isExplicitLocalDev =
+            process.env.NODE_ENV === "development" &&
+            process.env.NEXT_PUBLIC_ALLOW_LOCAL_SECURITY_BYPASS === "true";
+
+          if (isExplicitLocalDev) {
+            setState("local_demo");
+            return;
+          }
+
+          setState("denied");
+          setMessage("Sesi tidak ditemukan. Mengarahkan ke halaman login petugas pos keamanan...");
+          router.replace("/admin/login/?next=/security/");
           return;
         }
 
         const user = sessionData.session.user;
 
-        const [, { data: roles, error: roleErr }] = await Promise.all([
-          client.from("profiles").select("display_name, status").eq("id", user.id).maybeSingle(),
-          client.from("user_roles").select("role").eq("user_id", user.id),
-        ]);
+        // Check user roles
+        const { data: roles, error: roleErr } = await client
+          .from("user_roles")
+          .select("role")
+          .eq("user_id", user.id);
 
         if (!mounted) return;
 
         if (roleErr) {
           setState("denied");
-          setMessage("Gagal membaca hak akses akun.");
+          setMessage("Gagal membaca hak akses akun petugas. Akses pos keamanan ditolak.");
           return;
         }
 
@@ -88,7 +109,7 @@ export function SecurityAuthGate({ children }: { children: React.ReactNode }) {
         if (!hasAccess) {
           setState("denied");
           setMessage(
-            "Akses Ditolak: Buku Tamu Security hanya dapat diakses oleh petugas pos keamanan dan pengurus berwenang. Akun warga biasa tidak diizinkan membuka data pengunjung.",
+            "Akses Ditolak: Buku Tamu Pos Keamanan hanya dapat diakses oleh petugas pos keamanan dan pengurus RT yang berwenang. Akun warga biasa tidak diizinkan membuka data buku tamu dan pengunjung.",
           );
           return;
         }
@@ -104,10 +125,28 @@ export function SecurityAuthGate({ children }: { children: React.ReactNode }) {
 
     void checkAuth();
 
+    // Listen to auth state transitions to immediately revoke on sign out
+    const client = supabaseState.client;
+    let authSubscription: { unsubscribe: () => void } | null = null;
+    if (client) {
+      const { data } = client.auth.onAuthStateChange((event, session) => {
+        if (!mounted) return;
+        if (event === "SIGNED_OUT" || !session) {
+          setState("denied");
+          setMessage("Sesi telah berakhir. Mengarahkan ke halaman login...");
+          router.replace("/admin/login/?next=/security/");
+        } else if (event === "SIGNED_IN" || event === "TOKEN_REFRESHED") {
+          void checkAuth();
+        }
+      });
+      authSubscription = data.subscription;
+    }
+
     return () => {
       mounted = false;
+      authSubscription?.unsubscribe();
     };
-  }, [supabaseState.client]);
+  }, [router, supabaseState.client]);
 
   if (state === "checking") {
     return (
@@ -154,6 +193,26 @@ export function SecurityAuthGate({ children }: { children: React.ReactNode }) {
           </div>
         </section>
       </main>
+    );
+  }
+
+  if (state === "local_demo") {
+    return (
+      <>
+        <aside
+          role="alert"
+          aria-label="Mode Testing Lokal"
+          className="sticky top-0 z-[100] border-b border-amber-600 bg-amber-400 px-4 py-2.5 text-center text-xs font-black text-slate-950 shadow-md"
+        >
+          <div className="flex items-center justify-center gap-2">
+            <span className="text-base">⚠️</span>
+            <span>
+              MODE TESTING LOKAL: Bypass autentikasi aktif HANYA di development environment (NEXT_PUBLIC_ALLOW_LOCAL_SECURITY_BYPASS=true). Tidak dapat aktif di production.
+            </span>
+          </div>
+        </aside>
+        {children}
+      </>
     );
   }
 

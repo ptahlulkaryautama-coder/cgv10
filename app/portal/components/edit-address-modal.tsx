@@ -94,43 +94,23 @@ export function EditAddressModal({
       const finalCluster = data.cluster || cleanCluster;
       const finalBlock = data.block_or_unit || cleanBlock;
 
-      // 2. Immediate local cache storage for instant render across reloads
-      try {
-        localStorage.setItem("cgv_portal_cluster", finalCluster);
-        localStorage.setItem("cgv_portal_block", finalBlock);
-        if (session.user?.id) {
-          localStorage.setItem(`cgv_resident_address_${session.user.id}`, JSON.stringify({
-            cluster: finalCluster,
-            block_or_unit: finalBlock,
-          }));
-        }
-      } catch {
-        // non-blocking
-      }
+      // 2. Clear success notification without client-side auth metadata tampering
+      // SECURITY (SEC-01): Address changes must NOT bypass admin approval via localStorage
+      // or client updateUser calls. Changes remain in pending_review until verified.
+      setSuccessMsg(
+        data.message ||
+          "Permintaan penyesuaian alamat berhasil diajukan dan sedang menunggu verifikasi pengurus RT."
+      );
 
-      // 3. Update auth metadata on client as well
-      try {
-        await supabase.auth.updateUser({
-          data: {
-            cluster: finalCluster,
-            block_or_unit: finalBlock,
-          },
-        });
-      } catch {
-        // non-blocking
-      }
-
-      setSuccessMsg("Alamat berhasil diperbarui!");
-
-      // 4. Trigger instant parent update
+      // 3. Notify parent component that a request was submitted
       onSaved(finalCluster, finalBlock);
 
       // Auto close after brief confirmation
       window.setTimeout(() => {
         onClose();
-      }, 1000);
+      }, 2000);
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Terjadi kesalahan saat menyimpan alamat.";
+      const msg = err instanceof Error ? err.message : "Terjadi kesalahan saat mengajukan perubahan alamat.";
       setErrorMsg(msg);
     } finally {
       setIsSubmitting(false);
@@ -163,7 +143,7 @@ export function EditAddressModal({
                   Sesuaikan Alamat Rumah
                 </h3>
                 <p className="text-xs text-emerald-200/80 mt-0.5">
-                  Update unit rumah Anda di Cipta Green Ville
+                  Ajukan permohonan penyesuaian unit rumah ke pengurus RT
                 </p>
               </div>
             </div>
@@ -187,7 +167,7 @@ export function EditAddressModal({
           {/* Live Preview Box */}
           <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-3.5">
             <span className="block text-[10px] font-black uppercase tracking-wider text-emerald-800">
-              Preview Tampilan di Portal
+              Preview Pengajuan Alamat Baru
             </span>
             <div className="mt-1 flex items-center gap-2">
               <span className="text-base">🏠</span>
@@ -196,8 +176,16 @@ export function EditAddressModal({
               </p>
             </div>
             <p className="mt-1 text-[11px] text-slate-500 leading-tight">
-              Alamat ini akan otomatis muncul di Beranda, Kartu Iuran, Bukti Kuitansi, dan Profil Rumah Anda.
+              Permintaan alamat ini akan ditinjau oleh pengurus RT sebelum resmi aktif di Profil Rumah, Iuran, dan Kuitansi.
             </p>
+          </div>
+
+          {/* Verification Notice */}
+          <div className="rounded-xl border border-amber-200 bg-amber-50/80 p-3 text-[11px] font-medium text-amber-900 flex items-start gap-2">
+            <span className="text-amber-700 font-bold">ℹ️</span>
+            <span>
+              Demi keamanan dan keabsahan data iuran warga, perubahan alamat memerlukan verifikasi pengurus RT sebelum diaktifkan.
+            </span>
           </div>
 
           {/* Cluster Selection */}
@@ -272,10 +260,10 @@ export function EditAddressModal({
                     <circle cx="12" cy="12" r="10" strokeOpacity="0.25" />
                     <path d="M12 2a10 10 0 0 1 10 10" />
                   </svg>
-                  <span>Menyimpan...</span>
+                  <span>Mengajukan...</span>
                 </>
               ) : (
-                <span>Simpan Alamat</span>
+                <span>Ajukan Perubahan Alamat</span>
               )}
             </button>
           </div>

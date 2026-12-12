@@ -27,16 +27,19 @@ interface PaymentModalProps {
 export function DuesPaymentModal({
   isOpen,
   onClose,
-  cluster = "Colosseum",
-  blockOrUnit = "12",
+  cluster = "",
+  blockOrUnit = "",
   monthlyAmount = 10000,
-  residentName = "Budi Santoso",
-  residentId = "CGV-010-0012",
+  residentName = "Warga RT 010",
+  residentId = "CGV-010-0000",
 }: PaymentModalProps) {
   const [selectedMethod, setSelectedMethod] = useState<"bank" | "qris" | "ewallet">("bank");
   const [showDetail, setShowDetail] = useState(false);
   const [copiedBank, setCopiedBank] = useState(false);
-  const selectedMonth = "Oktober 2026";
+  const selectedMonth = new Intl.DateTimeFormat("id-ID", {
+    month: "long",
+    year: "numeric",
+  }).format(new Date());
 
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
@@ -63,7 +66,7 @@ export function DuesPaymentModal({
   function handleConfirmWA() {
     const text = `Halo Pak Niko (Bendahara RT 010 Cipta Green Ville), saya ingin konfirmasi pembayaran iuran RT:\n\n` +
       `Nama: ${residentName}\n` +
-      `Unit: ${cluster} ${blockOrUnit}\n` +
+      `Unit: ${`${cluster} ${blockOrUnit}`.trim() || "Belum terverifikasi"}\n` +
       `ID Warga: ${residentId}\n` +
       `Periode: ${selectedMonth}\n` +
       `Nominal: Rp ${monthlyAmount.toLocaleString("id-ID")}\n` +

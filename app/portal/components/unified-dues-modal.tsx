@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { formatResidentAddress } from "@/lib/resident-address";
 import type { DuesHistoryRecapRow as DuesRecapRow } from "./dues-history-modal";
 import { type ReceiptData } from "./receipt-modal";
 
@@ -45,14 +46,14 @@ export function UnifiedDuesModal({
   onClose,
   initialTab = "status",
   displayName = "Warga CGV10",
-  cluster = "Colosseum",
-  blockOrUnit = "12",
-  residentId = "CGV-010-0012",
-  statusType = "lunas",
-  duesStatusText = "Iuran Lunas s/d September 2026",
+  cluster = "",
+  blockOrUnit = "",
+  residentId = "CGV-010-0000",
+  statusType = "no_data",
+  duesStatusText = "Belum Ada Data Iuran",
   coverageText,
   monthlyAmount = 10000,
-  lastPaymentDate = "05 Sep 2026",
+  lastPaymentDate = "Belum ada",
   pendingCount = 0,
   pendingAmount = 0,
   recapRows = [],
@@ -101,7 +102,7 @@ export function UnifiedDuesModal({
     const text =
       `*KONFIRMASI PEMBAYARAN IURAN RT 010*\n\n` +
       `Nama: ${displayName}\n` +
-      `Unit Rumah: ${cluster} ${blockOrUnit}\n` +
+      `Unit Rumah: ${formatResidentAddress(cluster, blockOrUnit)}\n` +
       `ID Warga: ${residentId}\n` +
       `Jumlah Bulan: ${payMonthCount} Bulan (${formatRupiah(totalPayAmount)})\n` +
       `Tujuan Transfer: Bank BNI 2120289830 a.n RT 10 RW 21 TEMBESI SAGULUNG BATAM\n` +
@@ -145,7 +146,7 @@ export function UnifiedDuesModal({
                   Pusat Layanan Iuran Warga
                 </h2>
                 <p className="text-[10.5px] font-semibold text-slate-400">
-                  Unit: <span className="text-[#E8C865]">{cluster} — {blockOrUnit}</span> • {residentId}
+                  Unit: <span className="text-[#E8C865]">{formatResidentAddress(cluster, blockOrUnit)}</span> • {residentId}
                 </p>
               </div>
             </div>
@@ -432,7 +433,7 @@ export function UnifiedDuesModal({
                   </div>
 
                   <p className="text-[11px] text-slate-400 leading-relaxed">
-                    Sertakan berita transfer: <strong className="text-white">{cluster} {blockOrUnit} - {residentId}</strong>
+                    Sertakan berita transfer: <strong className="text-white">{formatResidentAddress(cluster, blockOrUnit)} - {residentId}</strong>
                   </p>
                 </div>
               )}

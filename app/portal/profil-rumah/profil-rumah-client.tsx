@@ -4,6 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { getSupabaseBrowserClient } from "@/lib/supabase/browser";
+import { formatResidentAddress, resolveResidentAddress } from "@/lib/resident-address";
 import { PersonalDuesRecap } from "./personal-dues-recap";
 import { EditAddressModal } from "../components/edit-address-modal";
 
@@ -91,15 +92,9 @@ export function ProfilRumahClient() {
         prof = profData;
       }
 
-      const [{ data: roleRows }, { data: regRequest }] = await Promise.all([
+      const [{ data: roleRows }, resolvedAddr] = await Promise.all([
         supabase.from("user_roles").select("role").eq("user_id", activeUser.id),
-        supabase
-          .from("resident_registration_requests")
-          .select("status, admin_note, display_name, cluster, block_or_unit")
-          .or(`requested_user_id.eq.${activeUser.id},email.ilike.${userEmail}`)
-          .order("created_at", { ascending: false })
-          .limit(1)
-          .maybeSingle(),
+        resolveResidentAddress(supabase, activeUser.id, userEmail),
       ]);
 
       if (!mounted) return;
@@ -109,7 +104,7 @@ export function ProfilRumahClient() {
 
       const emailPrefix = userEmail.split("@")[0] || "Warga CGV10";
       const profileName = prof?.display_name?.trim() || "";
-      const regName = regRequest?.display_name?.trim() || "";
+      const regName = resolvedAddr.displayName?.trim() || "";
       const metaName = (
         (activeUser.user_metadata?.display_name as string | undefined) ||
         (activeUser.user_metadata?.full_name as string | undefined) ||
@@ -136,40 +131,18 @@ export function ProfilRumahClient() {
         (activeUser.user_metadata?.avatar_url as string | undefined) ||
         undefined;
 
-      const metaCluster = (activeUser.user_metadata?.cluster as string) || "";
-      const metaBlock = (activeUser.user_metadata?.block_or_unit as string) || "";
-      let localCluster = "";
-      let localBlock = "";
-      if (typeof window !== "undefined") {
-        try {
-          localCluster = localStorage.getItem("cgv_portal_cluster") || "";
-          localBlock = localStorage.getItem("cgv_portal_block") || "";
-        } catch {}
-      }
-
-      const resolvedCluster =
-        metaCluster ||
-        localCluster ||
-        regRequest?.cluster ||
-        "Colosseum";
-      const resolvedBlock =
-        metaBlock ||
-        localBlock ||
-        regRequest?.block_or_unit ||
-        "12";
-
       setProfile({
         id: activeUser.id,
         displayName: finalDisplayName,
         email: userEmail,
         avatarUrl: resolvedAvatarUrl,
         phone: prof?.phone || "-",
-        cluster: resolvedCluster,
-        blockOrUnit: resolvedBlock,
+        cluster: resolvedAddr.cluster,
+        blockOrUnit: resolvedAddr.blockOrUnit,
         isSuperAdmin: isSA,
         status: prof?.status || "active",
-        registrationStatus: regRequest?.status as "pending_review" | "approved" | "rejected" | undefined,
-        adminNote: regRequest?.admin_note || undefined,
+        registrationStatus: resolvedAddr.registrationStatus,
+        adminNote: resolvedAddr.adminNote,
       });
 
       setIsLoading(false);
@@ -497,7 +470,7 @@ export function ProfilRumahClient() {
   const initial = profile.displayName.charAt(0).toUpperCase() || "W";
   const displayVal = profile.displayName;
   const emailVal = profile.email;
-  const addressVal = `${profile.cluster} - ${profile.blockOrUnit}`;
+  const addressVal = formatResidentAddress(profile.cluster, profile.blockOrUnit);
 
   return (
     <main className="min-h-screen bg-[#f3efe6] text-foreground pb-20">
@@ -916,8 +889,8 @@ export function ProfilRumahClient() {
       <EditAddressModal
         isOpen={isEditAddressModalOpen}
         onClose={() => setIsEditAddressModalOpen(false)}
-        currentCluster={profile?.cluster || "Colosseum"}
-        currentBlock={profile?.blockOrUnit || "12"}
+        currentCluster={profile?.cluster || ""}
+        currentBlock={profile?.blockOrUnit || ""}
         onSaved={(newCluster, newBlock) => {
           setProfile((prev) =>
             prev
@@ -925,6 +898,8 @@ export function ProfilRumahClient() {
                   ...prev,
                   cluster: newCluster,
                   blockOrUnit: newBlock,
+                  registrationStatus: "pending_review",
+                  adminNote: "Pengajuan penyesuaian alamat sedang ditinjau pengurus RT.",
                 }
               : null
           );

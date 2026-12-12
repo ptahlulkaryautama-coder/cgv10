@@ -109,6 +109,14 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    // Sanitize and validate length
+    if (rawCluster.length > 50 || rawBlock.length > 50) {
+      return NextResponse.json(
+        { error: "Format nama cluster atau nomor blok melebihi batas karakter yang diizinkan." },
+        { status: 400 }
+      );
+    }
+
     const cluster = normalizeCluster(rawCluster);
     const blockOrUnit = rawBlock;
     const displayName =
@@ -117,20 +125,14 @@ export async function POST(req: NextRequest) {
       userEmail.split("@")[0] ||
       "Warga CGV10";
 
-    // 1. Update Auth User Metadata
-    await supabaseAdmin.auth.admin.updateUserById(userId, {
-      user_metadata: {
-        ...user.user_metadata,
-        cluster,
-        block_or_unit: blockOrUnit,
-      },
-    });
-
-    // 2. Check if household exists or create one
+    // 1. Read-only lookup for existing household to match for admin convenience
+    // SECURITY (SEC-01): NEVER automatically assign head_user_id, NEVER insert into
+    // household_members, and NEVER create a verified household on behalf of the resident.
+    // Household association MUST be verified and approved by authorized RT administrators.
     let targetHouseholdId: string | null = null;
     const { data: existingHh } = await supabaseAdmin
       .from("households")
-      .select("id, cluster, block_or_unit, head_user_id")
+      .select("id, cluster, block_or_unit")
       .ilike("cluster", cluster)
       .ilike("block_or_unit", blockOrUnit)
       .limit(1)
@@ -138,95 +140,58 @@ export async function POST(req: NextRequest) {
 
     if (existingHh?.id) {
       targetHouseholdId = existingHh.id;
-      // If head_user_id is not assigned, assign to this user
-      if (!existingHh.head_user_id) {
-        await supabaseAdmin
-          .from("households")
-          .update({ head_user_id: userId, updated_at: new Date().toISOString() })
-          .eq("id", targetHouseholdId);
-      }
-    } else {
-      // Create new household record for this unit
-      const { data: newHh, error: hhErr } = await supabaseAdmin
-        .from("households")
-        .insert({
-          cluster,
-          block_or_unit: blockOrUnit,
-          unit_number: blockOrUnit,
-          head_user_id: userId,
-          primary_contact_name: displayName,
-          primary_phone: user.phone || null,
-          verification_status: "verified",
-          occupancy_status: "active",
-        })
-        .select("id")
-        .maybeSingle();
-
-      if (!hhErr && newHh?.id) {
-        targetHouseholdId = newHh.id;
-      }
     }
 
-    // 3. Link household_members if household exists
-    if (targetHouseholdId) {
-      const { data: existingMember } = await supabaseAdmin
-        .from("household_members")
-        .select("id")
-        .eq("household_id", targetHouseholdId)
-        .eq("user_id", userId)
-        .limit(1)
-        .maybeSingle();
-
-      if (!existingMember?.id) {
-        await supabaseAdmin.from("household_members").insert({
-          household_id: targetHouseholdId,
-          user_id: userId,
-          full_name: displayName,
-          relationship: "kepala_keluarga",
-          verification_status: "verified",
-          is_public: false,
-        });
-      }
-    }
-
-    // 4. Upsert/Update resident_registration_requests
+    // 2. Submit or update request with status 'pending_review'
+    // SECURITY (SEC-01): Self-service address updates MUST be placed in pending_review.
+    // Status 'approved' is strictly reserved for the admin RPC approve_resident_registration_request.
     const { data: existingRegs } = await supabaseAdmin
       .from("resident_registration_requests")
       .select("id, status")
       .or(`requested_user_id.eq.${userId},email.ilike.${userEmail}`)
       .order("created_at", { ascending: false });
 
-    if (existingRegs && existingRegs.length > 0) {
-      // Update latest request
-      const primaryReqId = existingRegs[0].id;
-      await supabaseAdmin
+    const pendingRequest = existingRegs?.find((r) => r.status === "pending_review");
+
+    if (pendingRequest) {
+      // Update existing pending request
+      const { error: updateErr } = await supabaseAdmin
         .from("resident_registration_requests")
         .update({
           cluster,
           block_or_unit: blockOrUnit,
           display_name: displayName,
-          status: "approved",
           matched_household_id: targetHouseholdId,
-          admin_note: "Alamat disesuaikan mandiri oleh warga via Portal",
+          admin_note: "Pengajuan perubahan alamat diperbarui oleh warga (menunggu verifikasi pengurus RT)",
           updated_at: new Date().toISOString(),
         })
-        .eq("id", primaryReqId);
+        .eq("id", pendingRequest.id);
+
+      if (updateErr) {
+        throw new Error(`Gagal memperbarui permohonan alamat: ${updateErr.message}`);
+      }
     } else {
-      // Insert new approved registration request row
-      await supabaseAdmin.from("resident_registration_requests").insert({
-        requested_user_id: userId,
-        email: userEmail,
-        display_name: displayName,
-        phone: user.phone || null,
-        cluster,
-        block_or_unit: blockOrUnit,
-        matched_household_id: targetHouseholdId,
-        status: "approved",
-        admin_note: "Alamat didaftarkan mandiri oleh akun via Portal",
-      });
+      // Create new request with status 'pending_review'
+      const { error: insertErr } = await supabaseAdmin
+        .from("resident_registration_requests")
+        .insert({
+          requested_user_id: userId,
+          email: userEmail,
+          display_name: displayName,
+          phone: user.phone || null,
+          cluster,
+          block_or_unit: blockOrUnit,
+          matched_household_id: targetHouseholdId,
+          status: "pending_review",
+          admin_note: "Pengajuan penyesuaian alamat mandiri via Portal (menunggu verifikasi pengurus RT)",
+        });
+
+      if (insertErr) {
+        throw new Error(`Gagal mencatat permohonan alamat: ${insertErr.message}`);
+      }
     }
 
-    // 5. Update profiles table display_name if needed
+    // 3. Update profiles table display_name if needed (safe non-address field)
     try {
       await supabaseAdmin
         .from("profiles")
@@ -241,14 +206,19 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({
       success: true,
+      status: "pending_review",
       cluster,
       block_or_unit: blockOrUnit,
       full_address: `${cluster} ${blockOrUnit}`.trim(),
-      message: "Alamat rumah berhasil diperbarui!",
+      message:
+        "Permintaan penyesuaian alamat berhasil diajukan dan sedang menunggu verifikasi pengurus RT.",
     });
   } catch (error: unknown) {
-    console.error("Error updating resident address:", error);
-    const msg = error instanceof Error ? error.message : "Terjadi kesalahan sistem saat memperbarui alamat.";
+    console.error("Error updating resident address request:", error);
+    const msg =
+      error instanceof Error
+        ? error.message
+        : "Terjadi kesalahan sistem saat mengajukan penyesuaian alamat.";
     return NextResponse.json({ error: msg }, { status: 500 });
   }
 }

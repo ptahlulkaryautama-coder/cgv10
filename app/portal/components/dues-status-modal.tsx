@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { formatResidentAddress } from "@/lib/resident-address";
 
 interface DuesStatusModalProps {
   isOpen: boolean;
@@ -37,13 +38,13 @@ export function DuesStatusModal({
   onOpenHistory,
   onOpenReceipt,
   onOpenRecap,
-  cluster = "Colosseum",
-  blockOrUnit = "12",
-  statusType = "lunas",
-  duesStatusText = "IURAN LUNAS S/D SEPTEMBER 2026",
-  coverageText = "September 2026",
+  cluster = "",
+  blockOrUnit = "",
+  statusType = "no_data",
+  duesStatusText = "BELUM ADA DATA IURAN",
+  coverageText,
   monthlyAmount = 10000,
-  lastPaymentDate = "05 Sep 2026",
+  lastPaymentDate = "Belum ada",
   pendingCount = 0,
   pendingAmount = 0,
 }: DuesStatusModalProps) {
@@ -71,10 +72,12 @@ export function DuesStatusModal({
     : duesStatusText.toUpperCase();
 
   const descriptionText = isLunas
-    ? `Iuran RT terbayar sampai ${coverageText || "September 2026"}.`
+    ? `Iuran RT terbayar sampai ${coverageText || "-"}.`
     : isPending
     ? `Pembayaran Rp ${pendingAmount.toLocaleString("id-ID")} sedang diverifikasi.`
-    : `Terdapat iuran yang perlu dibayarkan untuk unit ${cluster} ${blockOrUnit}.`;
+    : statusType === "no_data"
+    ? `Belum ada catatan pembayaran iuran untuk unit ${formatResidentAddress(cluster, blockOrUnit)}.`
+    : `Terdapat iuran yang perlu dibayarkan untuk unit ${formatResidentAddress(cluster, blockOrUnit)}.`;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm animate-in fade-in duration-200">
@@ -144,7 +147,7 @@ export function DuesStatusModal({
                 Terakhir Bayar
               </span>
               <p className="mt-1 text-sm font-extrabold text-slate-900">
-                {lastPaymentDate || "05 Sep 2026"}
+                {lastPaymentDate || "Belum ada"}
               </p>
             </div>
           </div>

@@ -447,7 +447,6 @@ export function WargaAdminClient() {
       "Blok / No Rumah",
       "Status Verifikasi",
       "Status Akun Login",
-      "Password Sementara",
       "Tanggal Daftar",
       "Tanggal Review",
       "Catatan Pengurus",
@@ -463,7 +462,6 @@ export function WargaAdminClient() {
               ? "Dibatalkan"
               : "Menunggu Verifikasi";
       const accountStatus = req.status === "approved" ? "Aktif (Disetujui)" : "Terdaftar";
-      const tempPassword = "cgv10warga";
       const createdDate = req.created_at ? new Date(req.created_at).toLocaleString("id-ID") : "-";
       const reviewedDate = req.reviewed_at ? new Date(req.reviewed_at).toLocaleString("id-ID") : "-";
 
@@ -476,7 +474,6 @@ export function WargaAdminClient() {
         `"${(req.block_or_unit || "-").replace(/"/g, '""')}"`,
         `"${statusLabel}"`,
         `"${accountStatus}"`,
-        `"${tempPassword}"`,
         `"${createdDate}"`,
         `"${reviewedDate}"`,
         `"${(req.admin_note || "-").replace(/"/g, '""')}"`,

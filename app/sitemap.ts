@@ -9,6 +9,7 @@ const routes = [
   "/kabar-warga",
   "/kegiatan",
   "/keuangan",
+  "/kerohanian",
   "/kontak",
   "/layanan",
   "/palugada",

@@ -1,4 +1,4 @@
-const CACHE_VERSION = "cgv10-pwa-v12";
+const CACHE_VERSION = "cgv10-pwa-v13";
 const SHELL_CACHE = `${CACHE_VERSION}-shell`;
 const STATIC_CACHE = `${CACHE_VERSION}-static`;
 
@@ -7,6 +7,7 @@ const SHELL_URLS = [
   "/portal/",
   "/layanan/",
   "/kabar-warga/",
+  "/kerohanian/",
   "/pengurus/",
   "/keuangan/",
   "/palugada/",

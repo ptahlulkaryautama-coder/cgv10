@@ -165,6 +165,7 @@ export const navItems = [
   ["Portal", "/portal/"],
   ["Layanan", "/layanan/"],
   ["Kabar Warga", "/kabar-warga/"],
+  ["Kerohanian", "/kerohanian/"],
   ["Pengurus", "/pengurus/"],
   ["Keuangan", "/keuangan/"],
   ["PALUGADA", "/palugada/"],

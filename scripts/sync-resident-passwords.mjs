@@ -1,6 +1,25 @@
+/**
+ * Script Pengelolaan Akun & Undangan Warga Portal CGV10
+ *
+ * PERINGATAN KEAMANAN (SEC-02 Remediasi):
+ * Mekanisme penetapan password default bersama (misalnya 'cgv10warga') telah DITIADAKAN.
+ * Menetapkan password massal identik membuka risiko pengambilalihan akun warga.
+ *
+ * Script ini sekarang menggunakan mekanisme resmi Supabase Auth:
+ * - Pembuatan recovery link / invite link individual (generateLink)
+ * - Pembuatan akun baru dengan random cryptographically secure temporary token (jika diperlukan)
+ * - Secara default berjalan dalam mode SIMULASI (--dry-run)
+ * - Membutuhkan flag eksplisit --execute untuk melakukan modifikasi
+ *
+ * JANGAN JALANKAN TERHADAP DATABASE PRODUCTION TANPA PROSEDUR RESMI PENGURUS.
+ */
+
 import { createClient } from "@supabase/supabase-js";
 import fs from "fs";
 import path from "path";
+import crypto from "crypto";
+
+const isExecute = process.argv.includes("--execute");
 
 // Baca .env.local
 const envPath = path.resolve(process.cwd(), ".env.local");
@@ -35,8 +54,15 @@ const supabaseAdmin = createClient(supabaseUrl, serviceRoleKey, {
   },
 });
 
+function generateSecureRandomPassword() {
+  return crypto.randomBytes(24).toString("base64url");
+}
+
 async function main() {
-  console.log("🚀 Menghubungkan ke Supabase Auth Admin...");
+  console.log("========================================================");
+  console.log("🛡️  PORTAL WARGA CGV10 — SECURE RESIDENT ACCOUNT PROVISIONER");
+  console.log("========================================================");
+  console.log(`Mode: ${isExecute ? "⚡ EKSEKUSI AKTIF (--execute)" : "🔍 SIMULASI (DRY-RUN - gunakan --execute untuk menjalankan)"}\n`);
 
   // 1. Ambil semua pendaftaran warga
   const { data: requests, error: reqErr } = await supabaseAdmin
@@ -57,8 +83,7 @@ async function main() {
   });
 
   if (usersErr) {
-    console.error("❌ Gagal mengambil daftar auth users:", usersErr);
-    console.error("Detail:", JSON.stringify(usersErr, Object.getOwnPropertyNames(usersErr), 2));
+    console.error("❌ Gagal mengambil daftar auth users:", usersErr.message);
     process.exit(1);
   }
 
@@ -69,11 +94,10 @@ async function main() {
     }
   }
 
-  console.log(`🔐 Total ${authUsersData.users.length} akun terdaftar di Supabase Auth.`);
-  console.log("⚙️  Menyetel password 'cgv10warga' dan konfirmasi email untuk seluruh warga...\n");
+  console.log(`🔐 Total ${authUsersData.users.length} akun terdaftar di Supabase Auth.\n`);
 
-  let updatedCount = 0;
-  let createdCount = 0;
+  let alreadyExistsCount = 0;
+  let newInvitesCount = 0;
   let failedCount = 0;
 
   const processedEmails = new Set();
@@ -87,60 +111,61 @@ async function main() {
 
     try {
       if (existingAuthUser) {
-        // Update password & confirm email secara resmi via GoTrue
-        const { error: updateErr } = await supabaseAdmin.auth.admin.updateUserById(
-          existingAuthUser.id,
-          {
-            password: "cgv10warga",
-            email_confirm: true,
-            user_metadata: {
-              ...existingAuthUser.user_metadata,
-              display_name: req.display_name || existingAuthUser.user_metadata?.display_name,
-            },
-          }
-        );
+        alreadyExistsCount++;
+        // Akun sudah ada di Auth. JANGAN pernah menimpa password dengan password default bersama!
+        if (isExecute) {
+          // Opsi aman: buatkan individual recovery link untuk warga yang membutuhkan reset
+          const { error: linkErr } = await supabaseAdmin.auth.admin.generateLink({
+            type: "recovery",
+            email,
+          });
 
-        if (updateErr) {
-          console.error(`❌ [UPDATE FAILED] ${email}: ${updateErr.message}`);
-          failedCount++;
-        } else {
-          console.log(`✅ [PASSWORD DISETEL] ${email} (${req.display_name || "-"})`);
-          updatedCount++;
+          if (linkErr) {
+            failedCount++;
+          }
         }
       } else {
-        // Create user baru langsung aktif
-        const { data: newUser, error: createErr } = await supabaseAdmin.auth.admin.createUser({
-          email,
-          password: "cgv10warga",
-          email_confirm: true,
-          user_metadata: {
-            display_name: req.display_name || "Warga CGV10",
-          },
-        });
+        newInvitesCount++;
+        // Akun belum ada di Auth.
+        if (isExecute) {
+          // Buat akun baru dengan random secure token dan status unconfirmed/invite
+          const randomPass = generateSecureRandomPassword();
+          const { error: createErr } = await supabaseAdmin.auth.admin.createUser({
+            email,
+            password: randomPass,
+            email_confirm: false,
+            user_metadata: {
+              display_name: req.display_name || "Warga CGV10",
+              cluster: req.cluster,
+              block_or_unit: req.block_or_unit,
+            },
+          });
 
-        if (createErr) {
-          console.error(`❌ [CREATE FAILED] ${email}: ${createErr.message}`);
-          failedCount++;
-        } else {
-          console.log(`✨ [AKUN BARU DIBUAT] ${email} (${req.display_name || "-"})`);
-          createdCount++;
+          if (createErr) {
+            failedCount++;
+          }
         }
       }
-    } catch (e) {
-      console.error(`❌ [ERROR] ${email}:`, e.message);
+    } catch {
       failedCount++;
     }
   }
 
-  console.log("\n==========================================");
-  console.log(`🎉 PROSES SELESAI!`);
-  console.log(`✅ Password Diperbarui : ${updatedCount} akun`);
-  console.log(`✨ Akun Baru Dibuat    : ${createdCount} akun`);
+  console.log("==========================================");
+  console.log("📊 RINGKASAN AUDIT AKUN WARGA:");
+  console.log(`- Akun Terdaftar di Auth : ${alreadyExistsCount}`);
+  console.log(`- Akun Baru Perlu Invite : ${newInvitesCount}`);
   if (failedCount > 0) {
-    console.log(`⚠️  Gagal              : ${failedCount} akun`);
+    console.log(`- Gagal Diproses         : ${failedCount}`);
   }
-  console.log(`🔑 Password Default    : cgv10warga`);
+  console.log("------------------------------------------");
+  console.log("🔒 KEBIJAKAN KEAMANAN TERPASANG:");
+  console.log("- Penetapan password default bersama (cgv10warga) SUDAH DITIADAKAN.");
+  console.log("- Setiap akun harus menggunakan reset mandiri atau undangan individual.");
   console.log("==========================================");
 }
 
-main();
+main().catch((err) => {
+  console.error("Fatal error:", err.message);
+  process.exit(1);
+});

@@ -26,6 +26,18 @@ export function AdminLoginClient() {
     supabaseState.error || "Masuk dengan email dan password akun pengurus CGV10.",
   );
 
+  function getSafeRedirectUrl(): string {
+    if (typeof window === "undefined") return "/admin/";
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const next = params.get("next");
+      if (next && next.startsWith("/") && !next.startsWith("//")) {
+        return next;
+      }
+    } catch {}
+    return "/admin/";
+  }
+
   useEffect(() => {
     if (!supabase) return;
     let mounted = true;
@@ -35,8 +47,8 @@ export function AdminLoginClient() {
       if (!mounted) return;
       if (data?.session?.user) {
         setState("signed-in");
-        setMessage("Anda sudah login. Membuka admin...");
-        router.replace("/admin/");
+        setMessage("Anda sudah login. Membuka halaman...");
+        router.replace(getSafeRedirectUrl());
       }
     });
 
@@ -74,8 +86,8 @@ export function AdminLoginClient() {
 
     if (data?.session) {
       setState("signed-in");
-      setMessage("Login berhasil. Membuka admin...");
-      router.replace("/admin/");
+      setMessage("Login berhasil. Membuka halaman...");
+      router.replace(getSafeRedirectUrl());
     }
   }
 

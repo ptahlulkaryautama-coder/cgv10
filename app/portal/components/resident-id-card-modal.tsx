@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { useEffect, useState } from "react";
 
 interface ResidentIdCardProps {
@@ -20,11 +21,11 @@ interface ResidentIdCardProps {
  * footer lengkung daun dengan slogan "Bersama Membangun Lingkungan yang Lebih Baik".
  */
 export function ResidentIdCardModal({
-  displayName = "Budi Santoso",
-  cluster = "Colosseum",
-  blockOrUnit = "12",
-  residentId = "CGV-010-0012",
-  familyCardNo = "3271010101010012",
+  displayName = "Warga RT 010",
+  cluster = "",
+  blockOrUnit = "",
+  residentId = "CGV-010-0000",
+  familyCardNo = "-",
   isOpen,
   onClose,
 }: ResidentIdCardProps) {
@@ -46,7 +47,7 @@ export function ResidentIdCardModal({
 
   if (!isOpen) return null;
 
-  const fullAddress = `${cluster} ${blockOrUnit}`.trim().toUpperCase();
+  const fullAddress = `${cluster} ${blockOrUnit}`.trim().toUpperCase() || "BELUM TERVERIFIKASI";
 
   function handleShare() {
     const text = `KARTU IURAN DIGITAL RT 010 / RW 021 Cipta Green Ville\nNama: ${displayName}\nAlamat: ${fullAddress}\nID Warga: ${residentId}\nNo. KK: ${familyCardNo}`;
@@ -237,10 +238,10 @@ export function ResidentIdCardModal({
  * Body Right: Mini QR Code box scannable
  */
 export function ResidentIdCardMini({
-  displayName = "Budi Santoso",
-  cluster = "Colosseum",
-  blockOrUnit = "12",
-  residentId = "CGV-010-0012",
+  displayName = "Warga RT 010",
+  cluster = "",
+  blockOrUnit = "",
+  residentId = "CGV-010-0000",
   onClick,
 }: {
   displayName?: string;
@@ -249,7 +250,7 @@ export function ResidentIdCardMini({
   residentId?: string;
   onClick: () => void;
 }) {
-  const fullAddress = `${cluster} ${blockOrUnit}`.trim();
+  const fullAddress = `${cluster} ${blockOrUnit}`.trim() || "Belum terverifikasi";
 
   return (
     <div
@@ -257,84 +258,92 @@ export function ResidentIdCardMini({
       role="button"
       tabIndex={0}
       onKeyDown={(e) => e.key === "Enter" && onClick()}
-      className="group relative cursor-pointer overflow-hidden rounded-2xl bg-gradient-to-r from-[#003D34] via-[#00473e] to-[#01352d] p-4 text-white shadow-lg border border-emerald-600/30 transition-all active:scale-[0.99] hover:shadow-xl"
+      className="group relative cursor-pointer overflow-hidden rounded-[1.35rem] border border-[#d4af37]/35 bg-gradient-to-br from-[#002821] via-[#003d34] to-[#045246] p-4.5 text-white shadow-[0_14px_34px_rgba(0,61,52,0.22)] transition-all duration-200 hover:border-[#d4af37]/60 hover:shadow-[0_18px_40px_rgba(0,61,52,0.28)] active:scale-[0.985] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d4af37]"
     >
-      {/* Top Row: Title & Logo */}
-      <div className="flex items-start justify-between">
+      {/* Subtle decorative gold glow & hairline pattern */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -right-12 -top-12 h-36 w-36 rounded-full bg-[#d4af37]/15 blur-2xl"
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -bottom-10 left-8 h-24 w-24 rounded-full bg-emerald-400/10 blur-xl"
+      />
+
+      {/* Top Row: Title & CGV10 Mark */}
+      <div className="relative flex items-start justify-between gap-3">
         <div>
-          <h3 className="text-xs font-black uppercase tracking-wide text-white leading-tight">
-            KARTU IURAN DIGITAL
-          </h3>
-          <p className="text-[11px] font-bold text-emerald-300 leading-tight">
-            RT 010 / RW 021
-          </p>
-          <p className="text-[10px] text-emerald-200/90 leading-tight">
-            Cipta Green Ville
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-[#d4af37]/35 bg-[#d4af37]/15 px-2.5 py-0.5 text-[9.5px] font-bold uppercase tracking-[0.14em] text-[#f2e5bd]">
+            Kartu Iuran Digital
+          </span>
+          <p className="mt-2 text-xs font-semibold text-white/90 leading-tight">
+            RT 010 / RW 021 · Cipta Green Ville
           </p>
         </div>
 
-        {/* Logo Cipta Greenville on the Right */}
-        <div className="flex flex-col items-center">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-50 text-emerald-900 p-1">
-            <svg className="h-5 w-5" viewBox="0 0 24 24" fill="currentColor">
-              <path d="M12 3L2 12h3v8h6v-6h2v6h6v-8h3L12 3z" />
-            </svg>
-          </div>
-          <span className="text-[7px] font-black uppercase tracking-wider text-emerald-200 mt-0.5">
-            CIPTA GREEN VILLE
-          </span>
+        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-white/15 bg-white/10 p-1.5 backdrop-blur-sm">
+          <Image
+            src="/assets/brand/cgv10-mark.svg"
+            alt="CGV10"
+            width={28}
+            height={28}
+            className="h-full w-full object-contain"
+          />
         </div>
       </div>
 
       {/* Main Info & QR Row */}
-      <div className="mt-3.5 flex items-end justify-between gap-3">
-        {/* Left Side: Nama, Blok/No, ID Warga */}
-        <div className="space-y-1.5 min-w-0">
+      <div className="relative mt-4 flex items-end justify-between gap-3">
+        <div className="min-w-0 flex-1 space-y-2">
           <div>
-            <span className="block text-[9px] font-medium text-emerald-200/80 leading-none">
-              Nama
+            <span className="block text-[9.5px] font-medium uppercase tracking-[0.1em] text-white/60 leading-none">
+              Nama Warga
             </span>
-            <span className="text-xs font-extrabold text-white truncate block leading-tight mt-0.5">
+            <span className="mt-1 block truncate text-sm font-bold text-white leading-tight">
               {displayName}
             </span>
           </div>
 
-          <div>
-            <span className="block text-[9px] font-medium text-emerald-200/80 leading-none">
-              Blok / No
-            </span>
-            <span className="text-xs font-bold text-emerald-100 truncate block leading-tight mt-0.5">
-              {fullAddress}
-            </span>
-          </div>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+            <div>
+              <span className="block text-[9.5px] font-medium uppercase tracking-[0.1em] text-white/60 leading-none">
+                Blok / Unit
+              </span>
+              <span className="mt-1 block text-xs font-semibold text-emerald-100 leading-tight">
+                {fullAddress}
+              </span>
+            </div>
 
-          <div>
-            <span className="block text-[9px] font-medium text-emerald-200/80 leading-none">
-              ID Warga
-            </span>
-            <span className="text-xs font-mono font-bold text-emerald-200 truncate block leading-tight mt-0.5">
-              {residentId}
-            </span>
+            <div>
+              <span className="block text-[9.5px] font-medium uppercase tracking-[0.1em] text-white/60 leading-none">
+                ID Warga
+              </span>
+              <span className="mt-1 block font-mono text-xs font-bold text-[#f2e5bd] leading-tight">
+                {residentId}
+              </span>
+            </div>
           </div>
         </div>
 
-        {/* Right Side: QR Code in White Box */}
-        <div className="flex flex-col items-center rounded-xl bg-white p-1.5 shadow-md shrink-0 group-hover:scale-105 transition-transform">
-          <svg className="h-14 w-14 text-slate-950" viewBox="0 0 100 100" fill="currentColor">
-            <rect x="10" y="10" width="26" height="26" rx="3" fill="none" stroke="currentColor" strokeWidth="6" />
+        {/* Right Side: QR Code in crisp pill */}
+        <div className="flex shrink-0 flex-col items-center rounded-2xl border border-white/25 bg-white p-1.5 shadow-md transition-transform duration-200 group-hover:scale-105">
+          <svg className="h-13 w-13 text-[#002821]" viewBox="0 0 100 100" fill="currentColor" aria-hidden="true">
+            <rect x="10" y="10" width="26" height="26" rx="4" fill="none" stroke="currentColor" strokeWidth="6" />
             <rect x="18" y="18" width="10" height="10" rx="2" fill="currentColor" />
             <rect x="64" y="10" width="26" height="26" rx="4" fill="none" stroke="currentColor" strokeWidth="6" />
             <rect x="72" y="18" width="10" height="10" rx="2" fill="currentColor" />
             <rect x="10" y="64" width="26" height="26" rx="4" fill="none" stroke="currentColor" strokeWidth="6" />
             <rect x="18" y="72" width="10" height="10" rx="2" fill="currentColor" />
-            
-            <rect x="42" y="14" width="6" height="6" rx="1" />
-            <rect x="52" y="22" width="6" height="6" rx="1" />
-            <rect x="42" y="44" width="16" height="16" rx="2" />
-            <rect x="68" y="44" width="8" height="8" rx="1" />
-            <rect x="44" y="68" width="8" height="8" rx="1" />
-            <rect x="68" y="68" width="12" height="12" rx="1.5" />
+            <rect x="42" y="14" width="6" height="6" rx="1.5" />
+            <rect x="52" y="22" width="6" height="6" rx="1.5" />
+            <rect x="42" y="44" width="16" height="16" rx="3" />
+            <rect x="68" y="44" width="8" height="8" rx="1.5" />
+            <rect x="44" y="68" width="8" height="8" rx="1.5" />
+            <rect x="68" y="68" width="12" height="12" rx="2" />
           </svg>
+          <span className="mt-0.5 text-[8px] font-bold uppercase tracking-wider text-[#003d34]">
+            Perbesar
+          </span>
         </div>
       </div>
     </div>

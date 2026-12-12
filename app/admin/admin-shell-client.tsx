@@ -4,6 +4,12 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import type { User } from "@supabase/supabase-js";
 import { kabarArticles } from "@/lib/portal-data";
+import {
+  defaultKerohanianArticles,
+  type ArticleCategory,
+  type ArticleStatus,
+  type KerohanianArticle,
+} from "@/lib/kerohanian-data";
 import { getSupabaseBrowserClient } from "@/lib/supabase/browser";
 import { AdminPwaInstallCard } from "./admin-pwa-install-card";
 import {
@@ -67,6 +73,17 @@ type DashboardPortalPost = {
   slug: string;
   category: "artikel" | "pengumuman" | "agenda";
   status: PortalPostStatus;
+  published_at: string | null;
+  updated_at: string;
+};
+
+type DashboardKerohanianArticle = {
+  id: string;
+  title: string;
+  category: ArticleCategory;
+  author_name: string;
+  status: ArticleStatus;
+  is_featured: boolean;
   published_at: string | null;
   updated_at: string;
 };
@@ -252,6 +269,8 @@ export function AdminShellClient() {
   const [canReadBilling, setCanReadBilling] = useState(false);
   const [canWriteBilling, setCanWriteBilling] = useState(false);
   const [canVerifyBilling, setCanVerifyBilling] = useState(false);
+  const [kerohanianArticles, setKerohanianArticles] = useState<DashboardKerohanianArticle[]>([]);
+  const [kerohanianMessage, setKerohanianMessage] = useState("Menunggu akses admin...");
 
   useEffect(() => {
     if (!supabase) {
@@ -357,6 +376,8 @@ export function AdminShellClient() {
         setCanReadBilling(false);
         setCanWriteBilling(false);
         setCanVerifyBilling(false);
+        setKerohanianArticles([]);
+        setKerohanianMessage("Login diperlukan untuk membaca artikel kerohanian.");
         setState("not_logged_in");
         setMessage("Belum ada session login aktif.");
         return;
@@ -417,6 +438,8 @@ export function AdminShellClient() {
         setCanReadBilling(false);
         setCanWriteBilling(false);
         setCanVerifyBilling(false);
+        setKerohanianArticles([]);
+        setKerohanianMessage("Role aktif tidak memiliki akses admin production.");
         setState("no_admin_role");
         setMessage("Akun aktif, tetapi belum punya role admin production.");
         return;
@@ -541,9 +564,32 @@ export function AdminShellClient() {
                 : "Belum ada kabar di portal_posts.",
             );
           }
+
+          const { data: kerohanianData, error: kerohanianError } = await client
+            .from("kerohanian_articles")
+            .select("id, title, category, author_name, status, is_featured, published_at, updated_at")
+            .order("published_at", { ascending: false, nullsFirst: false })
+            .order("updated_at", { ascending: false });
+
+          if (!mounted) return;
+
+          if (kerohanianError) {
+            setKerohanianArticles([]);
+            setKerohanianMessage("Menggunakan 1 contoh artikel lokal (migrasi kerohanian_articles belum aktif).");
+          } else {
+            const rows = (kerohanianData ?? []) as DashboardKerohanianArticle[];
+            setKerohanianArticles(rows);
+            setKerohanianMessage(
+              rows.length > 0
+                ? `${rows.filter((item) => item.status === "published").length} artikel tayang dari ${rows.length} total artikel.`
+                : "Belum ada artikel kerohanian di Supabase.",
+            );
+          }
         } else {
           setPortalPosts([]);
           setPortalPostsMessage("Permission content:read diperlukan untuk melihat arsip kabar.");
+          setKerohanianArticles([]);
+          setKerohanianMessage("Permission content:read diperlukan untuk melihat artikel kerohanian.");
         }
       }
 
@@ -594,6 +640,8 @@ export function AdminShellClient() {
     setCanReadBilling(false);
     setCanWriteBilling(false);
     setCanVerifyBilling(false);
+    setKerohanianArticles([]);
+    setKerohanianMessage("Login diperlukan untuk membaca artikel kerohanian.");
     setPortalPostFilter("all");
     setState("not_logged_in");
     setMessage("Belum ada session login aktif.");
@@ -926,8 +974,78 @@ export function AdminShellClient() {
       </ProductionPanel>
 
       <ProductionPanel className="mb-5">
+        <ProductionPanelHeader
+          title="Kerohanian"
+          subtitle={
+            state === "authorized"
+              ? kerohanianArticles.length > 0
+                ? `${kerohanianArticles.filter((a) => a.status === "published").length} artikel tayang · ${kerohanianArticles.length} total artikel`
+                : kerohanianMessage
+              : kerohanianMessage
+          }
+          action={<ProductionActionButton href="/admin/kerohanian/">Kelola</ProductionActionButton>}
+        />
+        {state === "authorized" ? (
+          <div className="grid gap-3 px-5 pb-5 md:grid-cols-2 xl:grid-cols-3">
+            {(kerohanianArticles.length > 0
+              ? kerohanianArticles.slice(0, 6)
+              : defaultKerohanianArticles.map((item: KerohanianArticle): DashboardKerohanianArticle => ({
+                  id: item.id,
+                  title: item.title,
+                  category: item.category,
+                  author_name: item.authorName,
+                  status: item.status,
+                  is_featured: Boolean(item.isFeatured),
+                  published_at: item.publishedAt,
+                  updated_at: "",
+                }))
+            ).map((article: DashboardKerohanianArticle) => (
+              <Link
+                key={article.id}
+                href="/admin/kerohanian/"
+                className="group cursor-pointer rounded-[16px] border border-black/8 bg-white p-4 transition-colors duration-200 hover:border-primary/30 hover:bg-primary-soft/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-accent">
+                    {article.category === "islam"
+                      ? "Islam"
+                      : article.category === "kristen"
+                        ? "Kristen"
+                        : "Umum"}
+                    {article.is_featured ? " · Pilihan" : ""}
+                  </p>
+                  <span
+                    className={`shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-bold ${portalPostStatusTones[article.status]}`}
+                  >
+                    {article.status === "published"
+                      ? "Tayang"
+                      : article.status === "draft"
+                        ? "Draft"
+                        : "Arsip"}
+                  </span>
+                </div>
+                <h3 className="mt-3 line-clamp-2 min-h-12 text-base font-bold leading-6 text-foreground group-hover:text-primary">
+                  {article.title}
+                </h3>
+                <div className="mt-4 flex items-center justify-between gap-3 border-t border-border pt-3 text-xs font-semibold">
+                  <span className="truncate text-muted">{article.author_name}</span>
+                  <span className="shrink-0 text-primary">Kelola</span>
+                </div>
+              </Link>
+            ))}
+          </div>
+        ) : (
+          <div className="px-5 pb-5">
+            <p className="rounded-[14px] border border-dashed border-black/10 bg-white p-5 text-center text-sm font-semibold leading-6 text-muted">
+              {kerohanianMessage}
+            </p>
+          </div>
+        )}
+      </ProductionPanel>
+
+      <ProductionPanel className="mb-5">
         <ProductionPanelHeader title="Akses cepat" subtitle="Pilih pekerjaan yang ingin dibuka." />
-        <div className="grid gap-3 px-5 pb-5 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="grid gap-3 px-5 pb-5 sm:grid-cols-2 xl:grid-cols-5">
             <a
               href="/admin/intake/"
               className="group rounded-[16px] border border-black/8 bg-white p-4 transition-colors duration-200 hover:border-primary/25 hover:bg-primary-soft/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
@@ -967,6 +1085,20 @@ export function AdminShellClient() {
                 <h3 className="text-base font-bold text-foreground">Kabar</h3>
               </div>
               <p className="mt-2 text-sm text-muted">Tulis dan tayangkan.</p>
+              <span className="mt-3 block text-sm font-bold text-primary">Buka →</span>
+            </a>
+
+            <a
+              href="/admin/kerohanian/"
+              className="group rounded-[16px] border border-black/8 bg-white p-4 transition-colors duration-200 hover:border-primary/25 hover:bg-primary-soft/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            >
+              <div className="flex items-center gap-3">
+                <span className="grid h-10 w-10 shrink-0 place-items-center rounded-[10px] bg-primary-soft text-primary [&>svg]:h-5 [&>svg]:w-5">
+                  <ProductionPortalIcon />
+                </span>
+                <h3 className="text-base font-bold text-foreground">Kerohanian</h3>
+              </div>
+              <p className="mt-2 text-sm text-muted">Artikel &amp; renungan warga.</p>
               <span className="mt-3 block text-sm font-bold text-primary">Buka →</span>
             </a>
 

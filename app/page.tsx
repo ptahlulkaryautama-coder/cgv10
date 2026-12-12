@@ -41,6 +41,20 @@ const actionTiles: {
     icon: "wallet",
     badge: "Kas RT",
   },
+  {
+    title: "Kerohanian Warga",
+    text: "Artikel, renungan iman, dan catatan kerukunan warga lintas agama di lingkungan RT 010.",
+    href: "/kerohanian/",
+    icon: "users",
+    badge: "Harmoni",
+  },
+  {
+    title: "Pengurus RT 010",
+    text: "Kenali struktur organisasi resmi, profil pimpinan, dan bidang pelayanan RT 010 / RW 021 Cipta Green Ville.",
+    href: "/pengurus/",
+    icon: "building",
+    badge: "Struktur",
+  },
 ];
 
 export default function Home() {
@@ -68,7 +82,7 @@ export default function Home() {
             </span>
           </div>
 
-          <div className="grid gap-4 md:grid-cols-2">
+          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
             {actionTiles.map((item) => (
               <Link
                 key={item.title}

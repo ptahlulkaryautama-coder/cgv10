@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Icon } from "../components/portal";
 import type { IconName } from "@/lib/portal-data";
 import { getSupabaseBrowserClient } from "@/lib/supabase/browser";
+import { formatResidentAddress, resolveResidentAddress } from "@/lib/resident-address";
 import { PortalSplashScreen } from "./portal-splash-screen";
 import {
   ResidentIdCardMini,
@@ -100,6 +101,13 @@ const updates = [
     icon: "message" as IconName,
     iconBg: "bg-red-50 text-red-600",
   },
+  {
+    title: "Jadwal & kegiatan kerohanian warga",
+    meta: "Kajian rutin, persekutuan doa & panduan ibadah",
+    href: "/kerohanian/",
+    icon: "users" as IconName,
+    iconBg: "bg-emerald-50 text-emerald-700",
+  },
 ];
 
 function getTimeGreeting(): string {
@@ -190,7 +198,7 @@ function computeDuesStatus(rows: DuesRecapRow[]): DuesStatusInfo {
       statusText: `LUNAS S/D ${coverageText?.toUpperCase()}`,
       coverageText,
       monthlyAmount: 10_000,
-      lastPaymentDate: lastPaymentDate || "05 Sep 2026",
+      lastPaymentDate,
       pendingCount: pendingRows.length,
       pendingAmount,
       recapRows: rows,
@@ -259,7 +267,7 @@ export function PortalMobileDashboard() {
       }
 
       const email = (activeUser.email ?? "").toLowerCase();
-      const [{ data: profile }, { data: roleRows }, { data: regRequest }] =
+      const [{ data: profile }, { data: roleRows }, resolvedAddr] =
         await Promise.all([
           client
             .from("profiles")
@@ -267,13 +275,7 @@ export function PortalMobileDashboard() {
             .eq("id", activeUser.id)
             .maybeSingle(),
           client.from("user_roles").select("role").eq("user_id", activeUser.id),
-          client
-            .from("resident_registration_requests")
-            .select("display_name, cluster, block_or_unit")
-            .or(`requested_user_id.eq.${activeUser.id},email.ilike.${email}`)
-            .order("created_at", { ascending: false })
-            .limit(1)
-            .maybeSingle(),
+          resolveResidentAddress(client, activeUser.id, email),
         ]);
       if (!mounted) return;
 
@@ -284,7 +286,7 @@ export function PortalMobileDashboard() {
 
       const emailPrefix = activeUser.email?.split("@")[0] || "Warga CGV10";
       const profileName = profile?.display_name?.trim() || "";
-      const regName = regRequest?.display_name?.trim() || "";
+      const regName = resolvedAddr.displayName?.trim() || "";
       const metaName = (
         (activeUser.user_metadata?.display_name as string | undefined) ||
         (activeUser.user_metadata?.full_name as string | undefined) ||
@@ -302,21 +304,10 @@ export function PortalMobileDashboard() {
         finalDisplayName = profileName;
       }
 
-      const metaCluster = (activeUser.user_metadata?.cluster as string) || "";
-      const metaBlock = (activeUser.user_metadata?.block_or_unit as string) || "";
-      let localCluster = "";
-      let localBlock = "";
-      if (typeof window !== "undefined") {
-        try {
-          localCluster = localStorage.getItem("cgv_portal_cluster") || "";
-          localBlock = localStorage.getItem("cgv_portal_block") || "";
-        } catch {}
-      }
-
-      const cluster = metaCluster || localCluster || regRequest?.cluster || "Colosseum";
-      const blockOrUnit = metaBlock || localBlock || regRequest?.block_or_unit || "12";
+      const cluster = resolvedAddr.cluster;
+      const blockOrUnit = resolvedAddr.blockOrUnit;
       const shortId = activeUser.id.replace(/-/g, "").slice(0, 4).toUpperCase();
-      const residentId = `CGV-010-${shortId || "0012"}`;
+      const residentId = `CGV-010-${shortId || "0000"}`;
 
       setUser({
         displayName: finalDisplayName,
@@ -348,10 +339,10 @@ export function PortalMobileDashboard() {
     };
   }, [supabaseState.client]);
 
-  const displayName = user?.displayName || "Budi Santoso";
-  const cluster = user?.cluster || "Colosseum";
-  const blockOrUnit = user?.blockOrUnit || "12";
-  const residentId = user?.residentId || "CGV-010-0012";
+  const displayName = user?.displayName || "Warga RT 010";
+  const cluster = user?.cluster || "";
+  const blockOrUnit = user?.blockOrUnit || "";
+  const residentId = user?.residentId || "CGV-010-0000";
 
   function handleOpenReceiptDefault() {
     const verifiedRows = duesInfo.recapRows.filter((r) => r.verification_status === "verified");
@@ -369,22 +360,19 @@ export function PortalMobileDashboard() {
         paymentDate: new Intl.DateTimeFormat("id-ID", { day: "2-digit", month: "short", year: "numeric" }).format(
           new Date(latestVerified.paid_at)
         ),
-        amount: Number(latestVerified.amount) || 50000,
-        paymentMethod: latestVerified.method === "transfer" ? "Transfer Bank (BCA)" : latestVerified.method.toUpperCase(),
+        amount: Number(latestVerified.amount) || 0,
+        paymentMethod:
+          latestVerified.method === "transfer"
+            ? "Transfer Bank"
+            : latestVerified.method === "qris"
+              ? "QRIS"
+              : latestVerified.method === "cash"
+                ? "Tunai"
+                : "Lainnya",
         referenceNo: latestVerified.reference_no || latestVerified.payment_id.slice(0, 10),
       });
     } else {
-      setReceiptData({
-        name: displayName,
-        cluster,
-        blockOrUnit,
-        residentId,
-        monthPeriod: "September 2026",
-        paymentDate: "05 Sep 2026",
-        amount: 50000,
-        paymentMethod: "Transfer Bank (BCA)",
-        referenceNo: "202609050001",
-      });
+      setShowHistoryModal(true);
     }
   }
 
@@ -463,7 +451,7 @@ export function PortalMobileDashboard() {
                 {displayName}
               </h2>
               <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-300">
-                {cluster} {blockOrUnit}
+                {formatResidentAddress(cluster, blockOrUnit)}
               </p>
             </div>
           </div>

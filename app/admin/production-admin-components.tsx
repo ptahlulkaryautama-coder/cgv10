@@ -4,7 +4,7 @@ import { Icon } from "../components/portal";
 import type { IconName } from "@/lib/portal-data";
 import { AdminMobileNavigation } from "./admin-mobile-navigation";
 
-export type ProductionAdminSection = "dashboard" | "warga" | "iuran" | "intake" | "palugada" | "portal-posts" | "buku-tamu" | "pengaturan" | "debug";
+export type ProductionAdminSection = "dashboard" | "warga" | "iuran" | "intake" | "palugada" | "portal-posts" | "kerohanian" | "buku-tamu" | "pengaturan" | "debug";
 
 type ProductionNavItem = {
   id: ProductionAdminSection | "login";
@@ -50,6 +50,13 @@ const productionNav: ProductionNavItem[] = [
     label: "Portal Posts",
     href: "/admin/portal-posts/",
     icon: "file",
+    badge: "Live",
+  },
+  {
+    id: "kerohanian",
+    label: "Kerohanian",
+    href: "/admin/kerohanian/",
+    icon: "calendar",
     badge: "Live",
   },
   {
