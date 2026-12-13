@@ -293,6 +293,8 @@ export function PortalDashboardClient() {
   const [barcodeTab, setBarcodeTab] = useState<"rekening" | "wa" | "flyer">("rekening");
 
   const notificationRef = useRef<HTMLDivElement>(null);
+  const refreshDataRef = useRef<((force?: boolean) => void) | null>(null);
+  const lastRefreshAtRef = useRef(0);
   const unreadCount = notifications.filter((n) => n.unread).length;
 
   // Navigates to a new screen and preserves back history
@@ -316,6 +318,9 @@ export function PortalDashboardClient() {
 
   // Switch direct tab from bottom nav
   function switchTab(screen: "beranda" | "riwayat" | "pembayaran" | "lainnya") {
+    if (screen === "beranda") {
+      refreshDataRef.current?.();
+    }
     if (activeScreen === screen) {
       window.scrollTo({ top: 0, behavior: "smooth" });
       return;
@@ -354,6 +359,7 @@ export function PortalDashboardClient() {
     let mounted = true;
     let profileChannel: ReturnType<typeof client.channel> | null = null;
     let notifChannel: ReturnType<typeof client.channel> | null = null;
+    let cleanupFocusListeners: (() => void) | null = null;
 
     async function loadUserData(userId: string, authEmail?: string, authUser?: { user_metadata?: Record<string, unknown> }) {
       try {
@@ -495,10 +501,41 @@ export function PortalDashboardClient() {
           },
         )
         .subscribe();
+
+      const triggerRefresh = (force = false) => {
+        if (!mounted) return;
+        const now = Date.now();
+        if (!force && now - lastRefreshAtRef.current < 1500) return;
+        lastRefreshAtRef.current = now;
+        void loadUserData(userId, userEmail, data.user);
+        void loadDuesData();
+      };
+
+      refreshDataRef.current = triggerRefresh;
+
+      const handlePageShow = () => triggerRefresh(true);
+      const handleFocus = () => triggerRefresh(false);
+      const handleVisibilityChange = () => {
+        if (document.visibilityState === "visible") {
+          triggerRefresh(false);
+        }
+      };
+
+      window.addEventListener("pageshow", handlePageShow);
+      window.addEventListener("focus", handleFocus);
+      document.addEventListener("visibilitychange", handleVisibilityChange);
+
+      cleanupFocusListeners = () => {
+        window.removeEventListener("pageshow", handlePageShow);
+        window.removeEventListener("focus", handleFocus);
+        document.removeEventListener("visibilitychange", handleVisibilityChange);
+      };
     });
 
     return () => {
       mounted = false;
+      refreshDataRef.current = null;
+      cleanupFocusListeners?.();
       if (profileChannel) void client.removeChannel(profileChannel);
       if (notifChannel) void client.removeChannel(notifChannel);
     };
@@ -2241,6 +2278,7 @@ export function PortalDashboardClient() {
           onSaved={() => {
             // Address change request is recorded as pending_review.
             // Verified address remains active until approved by RT administrators.
+            refreshDataRef.current?.(true);
           }}
         />
 

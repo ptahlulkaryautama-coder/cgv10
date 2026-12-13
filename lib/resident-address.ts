@@ -105,9 +105,10 @@ export async function resolveResidentAddress(
   const { data: regRequests } = await client
     .from("resident_registration_requests")
     .select(
-      "display_name, cluster, block_or_unit, matched_household_id, status, admin_note, updated_at, created_at",
+      "display_name, cluster, block_or_unit, matched_household_id, status, admin_note, reviewed_at, updated_at, created_at",
     )
     .or(filterExpr)
+    .order("reviewed_at", { ascending: false, nullsFirst: false })
     .order("updated_at", { ascending: false })
     .order("created_at", { ascending: false });
 

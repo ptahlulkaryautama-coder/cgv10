@@ -154,9 +154,23 @@ export function ProfilRumahClient() {
       if (mounted) void loadData();
     });
 
+    const handlePageShow = () => {
+      if (mounted) void loadData();
+    };
+    const handleVisibilityChange = () => {
+      if (mounted && document.visibilityState === "visible") {
+        void loadData();
+      }
+    };
+
+    window.addEventListener("pageshow", handlePageShow);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+
     return () => {
       mounted = false;
       subscription.unsubscribe();
+      window.removeEventListener("pageshow", handlePageShow);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
   }, [supabaseState.client]);
 

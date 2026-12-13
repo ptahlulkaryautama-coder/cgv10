@@ -1,4 +1,4 @@
-const CACHE_VERSION = "cgv10-pwa-v13";
+const CACHE_VERSION = "cgv10-pwa-v14";
 const SHELL_CACHE = `${CACHE_VERSION}-shell`;
 const STATIC_CACHE = `${CACHE_VERSION}-static`;
 

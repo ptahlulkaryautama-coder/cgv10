@@ -333,9 +333,24 @@ export function PortalMobileDashboard() {
     const {
       data: { subscription },
     } = client.auth.onAuthStateChange(() => window.setTimeout(loadUser, 0));
+
+    const handlePageShow = () => {
+      if (mounted) void loadUser();
+    };
+    const handleVisibilityChange = () => {
+      if (mounted && document.visibilityState === "visible") {
+        void loadUser();
+      }
+    };
+
+    window.addEventListener("pageshow", handlePageShow);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+
     return () => {
       mounted = false;
       subscription.unsubscribe();
+      window.removeEventListener("pageshow", handlePageShow);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
   }, [supabaseState.client]);
 
