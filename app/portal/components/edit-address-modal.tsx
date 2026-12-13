@@ -1,8 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { SearchableClusterSelect } from "@/app/components/searchable-cluster-select";
 import { getSupabaseBrowserClient } from "@/lib/supabase/browser";
+import { PortalIcon } from "./portal-icons";
 
 interface EditAddressModalProps {
   isOpen: boolean;
@@ -10,6 +11,76 @@ interface EditAddressModalProps {
   currentCluster?: string;
   currentBlock?: string;
   onSaved: (newCluster: string, newBlock: string) => void;
+}
+
+type ResidentContactInfo = {
+  email: string;
+  displayName: string;
+  phone: string;
+};
+
+async function fetchResidentContact(
+  supabase: ReturnType<typeof getSupabaseBrowserClient>,
+): Promise<ResidentContactInfo | null> {
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) return null;
+
+  const { data: profile } = await supabase
+    .from("profiles")
+    .select("display_name, email, phone")
+    .eq("id", user.id)
+    .maybeSingle();
+
+  let regDisplayName = "";
+  let regPhone = "";
+  const rawProfilePhone = (profile?.phone || "").trim();
+
+  if (rawProfilePhone.length < 6) {
+    const userEmail = (user.email || "").trim().toLowerCase();
+    const filterExpr = userEmail
+      ? `requested_user_id.eq.${user.id},email.ilike.${userEmail}`
+      : `requested_user_id.eq.${user.id}`;
+    const { data: latestReg } = await supabase
+      .from("resident_registration_requests")
+      .select("display_name, phone")
+      .or(filterExpr)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    regDisplayName = (latestReg?.display_name || "").trim();
+    regPhone = (latestReg?.phone || "").trim();
+  }
+
+  const resolvedEmail = (profile?.email || user.email || "").toLowerCase().trim();
+  const metaName = (
+    (user.user_metadata?.display_name as string | undefined) ||
+    (user.user_metadata?.full_name as string | undefined) ||
+    ""
+  ).trim();
+  const resolvedName = (
+    profile?.display_name?.trim() ||
+    regDisplayName ||
+    metaName ||
+    resolvedEmail.split("@")[0] ||
+    "Warga CGV10"
+  ).trim();
+  const resolvedPhone = (
+    rawProfilePhone ||
+    regPhone ||
+    user.phone ||
+    (user.user_metadata?.phone as string | undefined) ||
+    ""
+  ).trim();
+
+  return {
+    email: resolvedEmail,
+    displayName: resolvedName,
+    phone: resolvedPhone,
+  };
 }
 
 export function EditAddressModal({
@@ -21,6 +92,13 @@ export function EditAddressModal({
 }: EditAddressModalProps) {
   const [cluster, setCluster] = useState(currentCluster);
   const [blockOrUnit, setBlockOrUnit] = useState(currentBlock);
+  const [contactInfo, setContactInfo] = useState<ResidentContactInfo>({
+    email: "",
+    displayName: "",
+    phone: "",
+  });
+  const [phoneInput, setPhoneInput] = useState("");
+  const [needsPhone, setNeedsPhone] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
@@ -40,6 +118,30 @@ export function EditAddressModal({
     }
   }
 
+  useEffect(() => {
+    if (!isOpen) return;
+    let mounted = true;
+
+    async function loadContact() {
+      try {
+        const supabase = getSupabaseBrowserClient();
+        const info = await fetchResidentContact(supabase);
+        if (!mounted || !info) return;
+        setContactInfo(info);
+        setPhoneInput(info.phone);
+        setNeedsPhone(info.phone.length < 6);
+      } catch {
+        // Ignore lookup error; handleSubmit will verify session and contact again.
+      }
+    }
+
+    void loadContact();
+
+    return () => {
+      mounted = false;
+    };
+  }, [isOpen]);
+
   if (!isOpen) return null;
 
   const previewAddress = `${cluster.trim() || "(Pilih Cluster)"} ${blockOrUnit.trim() || "(Isi No. Unit)"}`.trim();
@@ -49,13 +151,13 @@ export function EditAddressModal({
     const cleanCluster = cluster.trim();
     const cleanBlock = blockOrUnit.trim();
 
-    if (!cleanCluster) {
-      setErrorMsg("Harap pilih nama cluster.");
+    if (cleanCluster.length < 2 || cleanCluster.length > 50) {
+      setErrorMsg("Harap pilih nama cluster yang valid (2–50 karakter).");
       return;
     }
 
-    if (!cleanBlock) {
-      setErrorMsg("Harap isi blok atau nomor unit rumah Anda (misal: 12, A-12).");
+    if (!cleanBlock || cleanBlock.length > 50) {
+      setErrorMsg("Harap isi blok atau nomor unit rumah Anda (1–50 karakter).");
       return;
     }
 
@@ -69,43 +171,59 @@ export function EditAddressModal({
         data: { session },
       } = await supabase.auth.getSession();
 
-      if (!session?.access_token) {
+      if (!session?.user) {
         throw new Error("Sesi login Anda tidak aktif. Harap muat ulang halaman.");
       }
 
-      // 1. Call server API route with service_role privileges
-      const res = await fetch("/api/portal/update-address", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${session.access_token}`,
-        },
-        body: JSON.stringify({
-          cluster: cleanCluster,
-          block_or_unit: cleanBlock,
-        }),
-      });
-
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || "Gagal memperbarui alamat.");
+      let resolved = contactInfo;
+      if (!resolved.email || !resolved.displayName) {
+        const fetched = await fetchResidentContact(supabase);
+        if (fetched) {
+          resolved = fetched;
+          setContactInfo(fetched);
+        }
       }
 
-      const finalCluster = data.cluster || cleanCluster;
-      const finalBlock = data.block_or_unit || cleanBlock;
+      const cleanEmail = (resolved.email || session.user.email || "").toLowerCase().trim();
+      const cleanName = (
+        resolved.displayName ||
+        cleanEmail.split("@")[0] ||
+        "Warga CGV10"
+      ).trim();
+      const cleanPhone = (phoneInput.trim() || resolved.phone).trim();
 
-      // 2. Clear success notification without client-side auth metadata tampering
-      // SECURITY (SEC-01): Address changes must NOT bypass admin approval via localStorage
-      // or client updateUser calls. Changes remain in pending_review until verified.
+      if (!cleanEmail) {
+        throw new Error("Email akun tidak ditemukan. Harap login ulang.");
+      }
+
+      if (cleanPhone.length < 6 || cleanPhone.length > 40) {
+        setNeedsPhone(true);
+        setErrorMsg(
+          "Nomor WhatsApp belum tersimpan di akun Anda. Harap isi nomor WhatsApp (minimal 6 digit) agar pengajuan alamat dapat diproses.",
+        );
+        return;
+      }
+
+      // SECURITY (SEC-01): Self-service address changes go strictly through the
+      // pending_review registration request RPC and await RT admin verification.
+      const { error: rpcError } = await supabase.rpc("submit_resident_registration_request", {
+        p_email: cleanEmail,
+        p_display_name: cleanName,
+        p_phone: cleanPhone,
+        p_cluster: cleanCluster,
+        p_block_or_unit: cleanBlock,
+      });
+
+      if (rpcError) {
+        throw new Error(rpcError.message || "Gagal mengajukan perubahan alamat.");
+      }
+
       setSuccessMsg(
-        data.message ||
-          "Permintaan penyesuaian alamat berhasil diajukan dan sedang menunggu verifikasi pengurus RT."
+        "Permintaan penyesuaian alamat berhasil diajukan dan sedang menunggu verifikasi pengurus RT.",
       );
 
-      // 3. Notify parent component that a request was submitted
-      onSaved(finalCluster, finalBlock);
+      onSaved(cleanCluster, cleanBlock);
 
-      // Auto close after brief confirmation
       window.setTimeout(() => {
         onClose();
       }, 2000);
@@ -125,24 +243,21 @@ export function EditAddressModal({
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200"
     >
       <div
-        className="relative w-full max-w-md overflow-hidden rounded-3xl bg-white shadow-2xl border border-slate-200 animate-in zoom-in-95 duration-200"
+        className="relative w-full max-w-md overflow-hidden rounded-3xl bg-white shadow-2xl border border-[#ded4c4] animate-in zoom-in-95 duration-200"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Modal Header */}
-        <div className="bg-[#00473e] px-6 py-5 text-white">
+        <div className="bg-gradient-to-r from-[#002b24] via-[#003d34] to-[#004d42] px-6 py-5 text-white">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2.5">
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500/20 border border-emerald-400/30 text-emerald-200">
-                <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
-                  <polyline points="9 22 9 12 15 12 15 22" />
-                </svg>
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-white/10 border border-white/15 text-[#f2e5bd]">
+                <PortalIcon name="home" className="h-5 w-5" active />
               </div>
               <div>
                 <h3 id="edit-address-title" className="text-base font-extrabold text-white leading-tight">
                   Sesuaikan Alamat Rumah
                 </h3>
-                <p className="text-xs text-emerald-200/80 mt-0.5">
+                <p className="text-xs text-white/75 mt-0.5">
                   Ajukan permohonan penyesuaian unit rumah ke pengurus RT
                 </p>
               </div>
@@ -153,11 +268,9 @@ export function EditAddressModal({
               onClick={onClose}
               disabled={isSubmitting}
               aria-label="Tutup modal"
-              className="flex h-8 w-8 items-center justify-center rounded-full text-white/70 hover:bg-white/10 hover:text-white transition-colors"
+              className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-white/75 hover:bg-white/10 hover:text-white transition-colors"
             >
-              <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
-              </svg>
+              <PortalIcon name="close" className="h-5 w-5" />
             </button>
           </div>
         </div>
@@ -165,24 +278,26 @@ export function EditAddressModal({
         {/* Form Body */}
         <form onSubmit={handleSubmit} className="p-6 space-y-4">
           {/* Live Preview Box */}
-          <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-3.5">
-            <span className="block text-[10px] font-black uppercase tracking-wider text-emerald-800">
+          <div className="rounded-2xl border border-[#003d34]/20 bg-[#e4f0ed]/65 p-3.5">
+            <span className="block text-[10px] font-black uppercase tracking-wider text-[#003d34]">
               Preview Pengajuan Alamat Baru
             </span>
             <div className="mt-1 flex items-center gap-2">
-              <span className="text-base">🏠</span>
-              <p className="text-sm font-extrabold text-slate-900 truncate">
+              <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-[#003d34] text-[#f2e5bd]">
+                <PortalIcon name="home" className="h-3.5 w-3.5" active />
+              </span>
+              <p className="text-sm font-extrabold text-[#1a1a1a] truncate">
                 {previewAddress}
               </p>
             </div>
-            <p className="mt-1 text-[11px] text-slate-500 leading-tight">
+            <p className="mt-1 text-[11px] text-[#5f6f67] leading-tight">
               Permintaan alamat ini akan ditinjau oleh pengurus RT sebelum resmi aktif di Profil Rumah, Iuran, dan Kuitansi.
             </p>
           </div>
 
           {/* Verification Notice */}
-          <div className="rounded-xl border border-amber-200 bg-amber-50/80 p-3 text-[11px] font-medium text-amber-900 flex items-start gap-2">
-            <span className="text-amber-700 font-bold">ℹ️</span>
+          <div className="rounded-xl border border-[#d4af37]/45 bg-[#fcf7e8] p-3 text-[11px] font-medium text-[#5c4509] flex items-start gap-2">
+            <PortalIcon name="info" className="mt-0.5 h-4 w-4 shrink-0 text-[#8c680a]" />
             <span>
               Demi keamanan dan keabsahan data iuran warga, perubahan alamat memerlukan verifikasi pengurus RT sebelum diaktifkan.
             </span>
@@ -190,7 +305,7 @@ export function EditAddressModal({
 
           {/* Cluster Selection */}
           <div className="space-y-1.5 text-left">
-            <label className="block text-xs font-bold text-slate-700">
+            <label className="block text-xs font-bold text-[#1a1a1a]">
               Cluster Perumahan <span className="text-rose-500">*</span>
             </label>
             <SearchableClusterSelect
@@ -200,13 +315,13 @@ export function EditAddressModal({
                 setErrorMsg(null);
               }}
               placeholder="Pilih atau ketik cluster (mis: Colosseum)"
-              className="min-h-11 w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 text-sm font-medium text-slate-900 outline-none transition-colors focus:border-emerald-600 focus:bg-white focus:ring-2 focus:ring-emerald-600/20"
+              className="min-h-11 w-full rounded-xl border border-[#ded4c4] bg-[#f8f5f0] px-3.5 text-sm font-medium text-[#1a1a1a] outline-none transition-colors focus:border-[#003d34] focus:bg-white focus:ring-2 focus:ring-[#003d34]/15"
             />
           </div>
 
           {/* Block / Unit Number Input */}
           <div className="space-y-1.5 text-left">
-            <label className="block text-xs font-bold text-slate-700">
+            <label className="block text-xs font-bold text-[#1a1a1a]">
               Blok / Nomor Unit Rumah <span className="text-rose-500">*</span>
             </label>
             <input
@@ -217,24 +332,45 @@ export function EditAddressModal({
                 setErrorMsg(null);
               }}
               placeholder="Contoh: 12 atau Blok A No. 12"
-              className="min-h-11 w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 text-sm font-medium text-slate-900 outline-none transition-colors focus:border-emerald-600 focus:bg-white focus:ring-2 focus:ring-emerald-600/20"
+              className="min-h-11 w-full rounded-xl border border-[#ded4c4] bg-[#f8f5f0] px-3.5 text-sm font-medium text-[#1a1a1a] outline-none transition-colors focus:border-[#003d34] focus:bg-white focus:ring-2 focus:ring-[#003d34]/15"
             />
-            <p className="text-[11px] text-slate-400">
+            <p className="text-[11px] text-[#5f6f67]">
               Cukup tulis nomor rumah atau format blok yang Anda tempati saat ini.
             </p>
           </div>
 
+          {needsPhone && (
+            <div className="space-y-1.5 text-left">
+              <label className="block text-xs font-bold text-[#1a1a1a]">
+                Nomor WhatsApp <span className="text-rose-500">*</span>
+              </label>
+              <input
+                type="tel"
+                value={phoneInput}
+                onChange={(e) => {
+                  setPhoneInput(e.target.value);
+                  setErrorMsg(null);
+                }}
+                placeholder="Contoh: 081234567890"
+                className="min-h-11 w-full rounded-xl border border-[#ded4c4] bg-[#f8f5f0] px-3.5 text-sm font-medium text-[#1a1a1a] outline-none transition-colors focus:border-[#003d34] focus:bg-white focus:ring-2 focus:ring-[#003d34]/15"
+              />
+              <p className="text-[11px] text-[#5f6f67]">
+                Diperlukan oleh pengurus RT untuk konfirmasi perubahan unit rumah Anda.
+              </p>
+            </div>
+          )}
+
           {/* Status Banners */}
           {errorMsg && (
             <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-medium text-rose-700 flex items-start gap-2">
-              <span className="text-rose-600 font-bold">⚠️</span>
+              <PortalIcon name="info" className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
               <span>{errorMsg}</span>
             </div>
           )}
 
           {successMsg && (
-            <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs font-bold text-emerald-800 flex items-center gap-2">
-              <span>✅</span>
+            <div className="rounded-xl border border-[#003d34]/20 bg-[#e4f0ed] p-3 text-xs font-bold text-[#003d34] flex items-center gap-2">
+              <PortalIcon name="checkCircle" className="h-4 w-4 shrink-0 text-[#003d34]" active />
               <span>{successMsg}</span>
             </div>
           )}
@@ -245,14 +381,14 @@ export function EditAddressModal({
               type="button"
               onClick={onClose}
               disabled={isSubmitting}
-              className="flex-1 min-h-11 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-600 hover:bg-slate-50 transition-colors disabled:opacity-50"
+              className="flex-1 min-h-11 cursor-pointer rounded-xl border border-[#ded4c4] bg-white text-xs font-bold text-[#5f6f67] hover:bg-[#f8f5f0] transition-colors disabled:opacity-50"
             >
               Batal
             </button>
             <button
               type="submit"
               disabled={isSubmitting}
-              className="flex-1 min-h-11 rounded-xl bg-[#00473e] text-xs font-black text-white hover:bg-[#00382e] shadow-md shadow-emerald-950/20 transition-all flex items-center justify-center gap-2 disabled:opacity-70 cursor-pointer"
+              className="flex-1 min-h-11 cursor-pointer rounded-xl bg-[#003d34] text-xs font-black text-white hover:bg-[#002d27] shadow-md shadow-[#003d34]/20 transition-all flex items-center justify-center gap-2 disabled:opacity-70"
             >
               {isSubmitting ? (
                 <>
